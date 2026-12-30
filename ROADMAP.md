@@ -135,8 +135,9 @@ candidate for #479 merged in
 native CPU path of [#480](https://github.com/gianlucamazza/xllama/issues/480)
 passed
 [full-checkpoint 8B parity on the host](docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md) and
-[24B parity on the host](docs/research/evidence/2026-12-28-moe-24b-host-parity/README.md). Upstream Xbox CPU
-and GPU acceptance remain separate stages in #481. Catalogue admission keeps
+[24B parity on the host](docs/research/evidence/2026-12-28-moe-24b-host-parity/README.md).
+The [four-worker follow-up](docs/research/evidence/2026-12-30-moe-four-worker-parity/README.md)
+checks both cache profiles per checkpoint. Upstream Xbox CPU and GPU acceptance remain separate stages in #481. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
 is proposed research. Candidate architectures for the streamed CPU research path are

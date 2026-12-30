@@ -1,0 +1,39 @@
+{
+  "schema": "xllama-moe-parity-build-v1",
+  "candidate_commit": "e42300d9a86ee3f2d932990354cdb8fdaaa8533a",
+  "llama_commit": "8642541b255bfb5dc39cd351a178be09013a55d6",
+  "patches_sha256": {
+    "patches/0001-uwp-appcontainer-guards.patch": "830759411fad7d1e030049687e0e6210d5358a34410c59c283693167e8fcb604",
+    "patches/0004-recurrent-state-fill-zero.patch": "64e6783c45e7225f99021a4ec9765a8d95d2dd389bb0d44d0c77b0452829cf5d",
+    "patches/0005-required-tool-call-no-content-prefix.patch": "c2d6d21481e4690e840904249f42a368e2f6141257546ba961aca193aacd7643",
+    "patches/0006-peg-escape-control-chars-in-tool-args.patch": "ee9ac8c19e7fe55f9f89a7dcbf608bc98e70a8e922e7f48fc1dc5b29480323c3",
+    "patches/0007-lfm2-undeclared-tool-calls-in-auto.patch": "cc8192e1e7e1663c10ce7c96893da8faefafac1f94d3feb047461085c032b77d",
+    "patches/0008-headless-attention-profile.patch": "2244fe8f6034d0a7fc6d47c27e997083a77e19e2ddf146ff2784d44aaa68dad4",
+    "patches/0009-lfm2-flash-projection-order.patch": "d443dc9ff47febdcf081dcdc7cec4b6ec07e30f10e7736425010f0e97a8826ac",
+    "patches/moe/0001-cpu-expert-stream-buffer.patch": "87aa03027fb3c496ae83983eb8f07cd1d07c83218eaa15b78fd3d2796437a139"
+  },
+  "platform": "Linux x86-64",
+  "cpu": "11th Gen Intel Core i7-1165G7",
+  "compiler": "c++ (GCC) 16.2.1 20260810",
+  "cmake": {
+    "CMAKE_BUILD_TYPE": "Debug",
+    "GGML_NATIVE": "OFF",
+    "GGML_AVX2": "ON",
+    "GGML_AVX512": "OFF",
+    "GGML_OPENMP": "ON",
+    "GGML_BLAS": "OFF",
+    "GGML_CUDA": "OFF",
+    "XLLAMA_NATIVE_OPT": "OFF"
+  },
+  "environment": {
+    "GGML_CPU_DISABLE_FUSION": "1"
+  },
+  "moe-streamed-capture": "52d7cf026c14b8dba936ebb892c5af3fbbdddc7aea461c2fdd63c91c18ffefb2",
+  "shared_library_sha256": {
+    "libggml-base.so.0": "32aa86cbc59fbee1a932d7ef99236e631884731ff7818f461871cefae70a2627",
+    "libggml-cpu.so.0": "cf14895ae53e54046e5e4456e7aded9de4fa81e31a95358a8bce36a015667589",
+    "libggml.so.0": "01dcbd084198a5c366812625f002e455a7e24ba0407ec0ac3864800d999c546c",
+    "libllama-common.so.0": "69f6a10f00b7763696791754728105827cf676a4f45ebd6919976bef92fcc4d9",
+    "libllama.so.0": "6bcc0792950b3fa00995ea2dcb65c4cc80152e9a60e3471207a1f682c14818c1"
+  }
+}

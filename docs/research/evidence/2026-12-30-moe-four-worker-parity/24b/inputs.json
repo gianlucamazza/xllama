@@ -1,0 +1,10 @@
+{
+  "threads": 4,
+  "model": {"bytes": 14526258464, "sha256": "d3334405b96228eb9908cdebb5c6194908f2da64282bda852afc3a3910c64e7d"},
+  "prompts": {
+    "greeting-ru": "614c1c35ee08e80e20afebe2a4702f906e91b70b414e5178906d5e25cc6fe839",
+    "arithmetic-it": "34eca6da0f369af3b463af3dba37c6102c4c18c651044d9a94ebb4d44e9bdb3c",
+    "code-en": "e55c807ae2fbcfd6dfbb16d64743cb0bdbeeb5364fde529a847e08cac603d03d",
+    "prose-it": "bf7db9b9803507cfddfc7f2a77f0ab38e4c83c05e67308e5016b0cd10d2c10b0"
+  }
+}

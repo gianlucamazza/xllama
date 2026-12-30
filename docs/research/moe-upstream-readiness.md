@@ -33,6 +33,8 @@ are evidenced. Retain original failed/pending records; add dated outcomes rather
 than rewriting them. Update `docs/model-matrix.md` only if catalogue admission is
 actually proposed, using its existing product gates.
 
+The [four-worker campaign](evidence/2026-12-30-moe-four-worker-parity/README.md) repeats the full-checkpoint comparisons with both batch and decode set to four threads. The linked report also records the separate cache sanitizer checks.
+
 ## Supported scope of the optional CPU path
 
 The Linux `linux-moe` harness streams routed matrices for CPU `MUL_MAT_ID`. Shared and non-routed weights stay resident. The [provider](../../src/bridge/moe_expert_stream.cpp) requires a single GGUF, a known routing layout and contiguous expert-major F32, Q4_K or Q6_K slices. It rejects split files, unrecognized architectures, unrouted expert tensors and unsupported types or packing. A cache budget covers only the cache. It cannot authorize loading a model under a console memory limit.
