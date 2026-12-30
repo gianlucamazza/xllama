@@ -17,7 +17,7 @@ release or device-acceptance claim.
 | PR 2 / #480: native CPU integration                     | Optional `patches/moe` CPU expert-stream buffer, `MoeExpertStream` provider and fixture parity merged in [#1265](https://github.com/gianlucamazza/xllama/pull/1265) and [#1271](https://github.com/gianlucamazza/xllama/pull/1271) (M2.2), default OFF | Live memory estimates, SessionHub and console integration in #481                                                                    |
 | Independent fork console reproduction                   | Done for the CPU stage, 2026-11-16: A2 and B512 match the fork's report ([evidence](evidence/2026-11-16-moe-24b-console/README.md))                                                                                                                    | Repeat on the upstream PR 3 package; the run used a test build of the fork's patch route                                             |
 | PR 3 / #481 CPU stage: upstream console acceptance      | [Headless CPU smoke](#m25-reader-evidence) passed on Series S. Interactive integration pending                                                                                                                                                         | Complete native integration, Windows build and package-bound console lifecycle checks                                                |
-| PR 4 / #481 GPU stage: selected-expert correctness      | Pending                                                                                                                                                                                                                                                | Console identity/dispatch, primitive/model numerical proof and resource closure before benchmarks                                    |
+| PR 4 / #481 GPU stage: selected-expert correctness      | [Resident operator](evidence/2026-12-30-moe-gpu-series-s/README.md) passed on Series S. Streamed graph pending                                                                                                                                         | Console identity/dispatch, primitive/model numerical proof and resource closure before benchmarks                                    |
 
 The [roadmap](../../ROADMAP.md#optional-ssd-moe-contribution)
 links this state instead of duplicating measurements. The original
@@ -178,6 +178,11 @@ Record logical Reader bytes separately from physical I/O, sample process
 memory and headroom, and verify normal completion before checking process exit.
 
 ### M2.6 and later work
+
+The [Series S operator receipts](evidence/2026-12-30-moe-gpu-series-s/README.md)
+cover the Q4_K and Q6_K resident decode subset in the manual package. M2.6
+still needs CPU lifecycle acceptance, streamed lease retirement, route and
+full-logit parity before a performance comparison.
 
 **P0 — M2.6.** The [Series S router diagnostic](https://github.com/vetax-by/xllama/issues/3#issuecomment-8146094809)
 reports an 11-coordinate swap in the L34 router input that flips the fourth

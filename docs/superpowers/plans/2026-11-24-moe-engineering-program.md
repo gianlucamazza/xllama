@@ -161,7 +161,7 @@ The floor exists because some checkpoints amplify a last-bit difference beyond t
 
 ### M1 — Resident selected-expert GPU path (P1)
 
-**2026-12-30.** Following #522 and the Granite review (#525), the owner requested GPU integration. M1.1 and the Q4_K/Q6_K subset of M1.3 share an [isolated operator check](../../../bench/moe-streaming/windows-reader/README.md#resident-gpu-operator-check). The host checks multiple tokens. Device admission is decode-only in the manual probe package. M1.5 and M2.6 remain separate gates.
+**2026-12-30.** Following #522 and the Granite review (#525), the owner requested GPU integration. M1.1 and the Q4_K/Q6_K subset of M1.3 share an [isolated operator check](../../../bench/moe-streaming/windows-reader/README.md#resident-gpu-operator-check). The host checks multiple tokens. Device admission is decode-only in the manual probe package. [Series S receipts](../../research/evidence/2026-12-30-moe-gpu-series-s/README.md) cover six synthetic projections and all-skipped replay. M1.5 and M2.6 remain separate gates.
 
 **Exit:** optional D3D12 execution is correct and attributable for supported shapes; product promotion occurs only if it passes #421/#422 and #273. A negative performance outcome is a valid research exit.
 

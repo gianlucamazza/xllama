@@ -1,0 +1,7 @@
+[xllama] d3d12: D3D12_Weights buffer 7.9 MiB
+[xllama] d3d12: D3D12_Weights buffer 7.9 MiB
+[xllama] d3d12: D3D12_Weights buffer 11.5 MiB
+[xllama] d3d12: D3D12_Weights buffer 6.8 MiB
+[xllama] d3d12: D3D12_Weights buffer 6.8 MiB
+[xllama] d3d12: D3D12_Weights buffer 9.8 MiB
+[xllama] d3d12: 12 graph_compute calls, 30 dispatches, 2.1 ms wall (0.5 ms GPU), 0 c4 dispatches

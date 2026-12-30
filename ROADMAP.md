@@ -141,7 +141,7 @@ checks both cache profiles per checkpoint. The optional provider can check a
 [process memory projection](docs/architecture.md#streamed-cpu-memory-admission)
 from supplied estimates. The [Series S CPU smoke](docs/research/moe-upstream-readiness.md#m25-reader-evidence)
 passed at both cache sizes with live quota checks. Production memory admission,
-cancellation and SessionHub integration remain open in #481. GPU acceptance is separate. Catalogue admission keeps
+cancellation and SessionHub integration remain open in #481. The [resident GPU operator](docs/research/evidence/2026-12-30-moe-gpu-series-s/README.md) passed its isolated checks. Streamed GPU acceptance is separate. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
 is proposed research. Candidate architectures for the streamed CPU research path are
