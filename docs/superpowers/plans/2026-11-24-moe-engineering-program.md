@@ -1,6 +1,6 @@
 # xLlama — Evidence-Gated MoE Engineering Program
 
-**Status:** Accepted for M0 only (2026-11-24)  
+**Status:** M0 results, M1 resident operator probe and M2 CPU research (2026-12-30)\
 **Date:** 2026-11-24  
 **Repository:** [gianlucamazza/xllama](https://github.com/gianlucamazza/xllama)  
 **Primary target:** Xbox Series S, Developer Mode, one resident session per process  
@@ -8,7 +8,7 @@
 **Baseline:** `main` observed at `5fc349a431df88fac571d44abbf54dac8ebf2894` on 2026-11-24; llama.cpp pin `d81235049384534c167caea52b85a694f6103d14`  
 **Execution checkpoint:** [27 November component results, risks and reproducible checks](../../research/evidence/2026-11-27-moe-runtime/README.md)
 
-**Scope:** roadmap, architecture decisions, execution backlog, validation and release policy. This document does not authorize a merge, publication, hardware run, contributor assignment or change of product defaults. M0 (E0–E2) is the only accepted execution slice.
+**Scope:** roadmap, architecture decisions, execution backlog, validation and release policy. This document does not authorize a merge, publication, hardware run, contributor assignment or change of product defaults. See the M1 and M2 checkpoints below for the current execution scope.
 
 > **Core decision:** first prove that resident MoE offers a useful product advantage on the existing hardware; then independently qualify selected-expert GPU execution and the SSD research path. Preserve model routing semantics, memory safety, numerical correctness, and reproducibility throughout.
 
@@ -159,7 +159,9 @@ Priority definitions: **P0** correctness, baseline or critical dependency; **P1*
 
 The floor exists because some checkpoints amplify a last-bit difference beyond the fixed thresholds. Qwen3.5-0.8B moves 0.674 under `--ubatch 1`, and 0.60–0.69 when one ULP of its gate softplus changes. So any correct change to op rounding failed the fixed gate there (#741, upstream #31086). Its floor is measured, never assumed: a checkpoint whose floor is below the fixed thresholds is judged by them unchanged, as LFM2.5-350M is (floor 3e-6).
 
-### M1 — Resident selected-expert GPU path (P1; design notes only until #522, Granite quality, and a new owner approval)
+### M1 — Resident selected-expert GPU path (P1)
+
+**2026-12-30.** Following #522 and the Granite review (#525), the owner requested GPU integration. M1.1 and the Q4_K/Q6_K subset of M1.3 share an [isolated operator check](../../../bench/moe-streaming/windows-reader/README.md#resident-gpu-operator-check). The host checks multiple tokens. Device admission is decode-only in the manual probe package. M1.5 and M2.6 remain separate gates.
 
 **Exit:** optional D3D12 execution is correct and attributable for supported shapes; product promotion occurs only if it passes #421/#422 and #273. A negative performance outcome is a valid research exit.
 
@@ -373,8 +375,8 @@ Execute after baseline preflight. This is a dependency-driven queue, not a calen
 - [ ] **E2** — The [required native probe](https://github.com/gianlucamazza/xllama/pull/713) compares a shifted session with a cold session on the exact surviving token IDs. Synthetic Granite passed. Full-checkpoint recurrent acceptance remains tracked in [#525](https://github.com/gianlucamazza/xllama/issues/525#issuecomment-7229965912). Findings: [2026-11-24-moe-m0-e2-can-shift.md](2026-11-24-moe-m0-e2-can-shift.md).
 - [ ] **E3** — Prepare resident expert graph/profile capture and freeze `MUL_MAT_ID`/Q3_K design experiment under #421.
 - [x] **E4** — Stan agreed the attributed maintainer draft in #479. The portable suite runs against the implementation in [#668](https://github.com/gianlucamazza/xllama/pull/668). [Review evidence](https://github.com/gianlucamazza/xllama/issues/479#issuecomment-7229804639) records the tested source. The foundation merged as `934ddcee`.
-- [ ] **Pin (#522)** — After M0 and before any M1 GPU work: llama.cpp pin bump via a full-catalogue regression PR. Not an automatic bump. Owner-approved to happen after 1.8.1.
-- [ ] **E5** — Implement host fixtures and first minimal GPU candidate only after E3 **and** after #522 has landed or been explicitly deferred; keep Q3_K and routed operator changes separately attributable.
+- [x] **Pin (#522)** — [#741](https://github.com/gianlucamazza/xllama/pull/741) qualified llama.cpp v0.8.0.
+- [ ] **E5** — The isolated M1.1 and M1.3 probe covers Q4_K and Q6_K fixtures. Keep E3 open for resident graph profiling before model trials. Qualify Q3_K separately.
 - [ ] **E6** — Execute model-level parity and matched Series S trials after correctness; use existing daily console cap.
 - [ ] **E7** — After #479 merge, advance #480 then #481 using existing parity references and native lifecycle gates.
 - [ ] **E8** — [#696](https://github.com/gianlucamazza/xllama/pull/696) reproduces the fixed-slot baseline on one archived routing workload. The [offline policy replay](../../research/evidence/2026-11-29-moe-cache-policies/README.md) adds LFU/decay, ARC, W-TinyLFU, role-partitioned LRU and Belady on that one route: an offline bound on one workload, with no held-out set. LRU stays. Comparing policies still requires additional complete, held-out traces and a later M3 decision.

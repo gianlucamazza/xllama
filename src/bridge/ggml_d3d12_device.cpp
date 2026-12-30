@@ -9,6 +9,9 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_gpu.h"
+        #ifdef XLLAMA_READER_PROBE
+            #include "xllama/d3d12_experts.h"
+        #endif
         #include "ggml_d3d12_internal.h"
 
         #include <cstdio>
@@ -19,6 +22,20 @@
         #include <dxgi1_4.h>
 
 namespace xllama {
+        #ifdef XLLAMA_READER_PROBE
+bool d3d12_detail::resident_experts_supported(const ggml_tensor* y) {
+    if (!expert_layout(y, 1))
+        return false;
+    const auto* w = y->src[0];
+    const auto* x = y->src[1];
+    const auto* ids = y->src[2];
+    return w->buffer && w->buffer->buft == &kWeightsBuft && w->view_offs % 4 == 0 &&
+           (!x->buffer || ggml_backend_buffer_is_host(x->buffer)) &&
+           x->view_offs % alignof(float) == 0 &&
+           (!ids->buffer || ggml_backend_buffer_is_host(ids->buffer)) &&
+           (!y->buffer || y->buffer->buft == &kHostBuft) && !y->view_src;
+}
+        #endif
 
 namespace {
 
@@ -87,6 +104,10 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
     case GGML_OP_PERMUTE:
     case GGML_OP_TRANSPOSE:
         return true;
+        #ifdef XLLAMA_READER_PROBE
+    case GGML_OP_MUL_MAT_ID:
+        return resident_experts_supported(op);
+        #endif
     case GGML_OP_MUL_MAT: {
         const ggml_tensor* w = op->src[0];
         const ggml_tensor* x = op->src[1];
