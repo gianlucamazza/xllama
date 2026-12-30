@@ -197,6 +197,8 @@ Do not conflate the Q3_K dense kernel with Q3_K expert execution. A new dense qu
 
 **M2.3 and M2.4 follow-up (2026-12-30).** Both full checkpoints also passed the [four-worker campaign](../../research/evidence/2026-12-30-moe-four-worker-parity/README.md) at both cache sizes. Session memory admission and Xbox validation remain in M2.5.
 
+**M2.5 status (2026-12-30).** The [isolated Reader tests](../../research/moe-upstream-readiness.md#m25-reader-evidence) passed on Windows and Series S. Keep this milestone open for the Reader review, ownership ADR, live memory admission and integrated CPU run.
+
 On November 27 the contributor accepted the maintainer handoff for M2.1. The portable candidate follows the clean-room boundary and uses the upstream contract and harness as its specification. It merged as [#668](https://github.com/gianlucamazza/xllama/pull/668) (`934ddcee`) on 27 November, which opens M2.2 under #480. #479 stays open for its acceptance record. Current component evidence and remaining gates live in the [readiness report](../../research/moe-upstream-readiness.md#maintainer-handoff-and-component-gates-2026-11-27).
 
 Maintain #479–#481's existing PR sequence. M2.4 is a separate evidence target: the current owner gate determines whether it blocks a given checkpoint's acceptance; never declare the 24B checkpoint numerically qualified from 8B results. No duplicate extraction while the contributor is preparing a candidate. If ownership is stalled, agree a maintainer handoff before starting an alternative implementation.

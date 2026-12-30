@@ -16,7 +16,7 @@ release or device-acceptance claim.
 | PR 1 / #479: cache contribution                         | Portable candidate merged in [#668](https://github.com/gianlucamazza/xllama/pull/668) (`934ddcee`); #479 open for acceptance                                                                                                                           | [M2.1](../superpowers/plans/2026-11-24-moe-engineering-program.md#m2--streamed-expert-foundation-existing-parallel-track) acceptance |
 | PR 2 / #480: native CPU integration                     | Optional `patches/moe` CPU expert-stream buffer, `MoeExpertStream` provider and fixture parity merged in [#1265](https://github.com/gianlucamazza/xllama/pull/1265) and [#1271](https://github.com/gianlucamazza/xllama/pull/1271) (M2.2), default OFF | Live memory estimates, SessionHub and console integration in #481                                                                    |
 | Independent fork console reproduction                   | Done for the CPU stage, 2026-11-16: A2 and B512 match the fork's report ([evidence](evidence/2026-11-16-moe-24b-console/README.md))                                                                                                                    | Repeat on the upstream PR 3 package; the run used a test build of the fork's patch route                                             |
-| PR 3 / #481 CPU stage: upstream console acceptance      | Pending                                                                                                                                                                                                                                                | Complete native integration, Windows build and package-bound console lifecycle checks                                                |
+| PR 3 / #481 CPU stage: upstream console acceptance      | [Isolated Reader](#m25-reader-evidence) passed on Windows and Series S. Integrated CPU path pending                                                                                                                                                    | Complete native integration, Windows build and package-bound console lifecycle checks                                                |
 | PR 4 / #481 GPU stage: selected-expert correctness      | Pending                                                                                                                                                                                                                                                | Console identity/dispatch, primitive/model numerical proof and resource closure before benchmarks                                    |
 
 The [roadmap](../../ROADMAP.md#optional-ssd-moe-contribution)
@@ -149,22 +149,32 @@ until the relevant gates have passed.
 
 **M2.5 integration order.** Review the standalone Reader first. Resolve the [SessionHub ownership proposal](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123) in a separate ADR before changing the hub. Measure replacement under the hub lock separately from application shutdown. The integrated path needs live usage and quota, context-specific allocation bounds, a fresh check for each cache profile and explicit refusal on pressure. Test writer exclusion, cancellation and terminal drain before enabling a developer-only package. The [contributor's long-chat observations](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8199006555) leave recurrent prefix reuse and incomplete reasoning in saved history open. Treat them as separate follow-ups.
 
-**P0 — M2.5 / #481:** the [Windows Reader candidate](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8146116609)
-is reported to compile and link in an unsigned UWP build; simulated Windows
-calls are not real Windows I/O or console execution. Prefer the
-contributor's focused Reader-only diff against the exact upstream base and
-llama.cpp pin, with authorship intact. Keep UI, activation, policy and GPU
-changes separate. Review against the existing immutable file/slice and lease
-contracts before importing anything. Require actual Windows held-file and
-overlapped I/O completion (including short read, Stop and delayed drain),
-then the integrated package/MSIX identity and Series S acceptance in
-[#692](https://github.com/gianlucamazza/xllama/pull/692). Maintain separate
-CPU and GPU receipts, logical Reader bytes versus physical I/O, sampled
-memory/headroom, normal termination versus mere process absence. No source
-diff or device run is inferred from the reported build; no second Reader
-or broad UI merge is proposed.
+### M2.5 Reader evidence
 
-**P0 — M2.6:** the [Series S router diagnostic](https://github.com/vetax-by/xllama/issues/3#issuecomment-8146094809)
+The [isolated Windows tests](../../bench/moe-streaming/windows-reader/README.md)
+in [#1300](https://github.com/gianlucamazza/xllama/pull/1300) exercised the
+contributor's adapter with real Windows handles. A disk file covered sharing
+and release. An overlapped pipe covered a short transfer, Stop during pending
+I/O and delayed observation of completion. The
+[Series S receipts](evidence/2026-12-30-moe-reader-series-s/README.md)
+from [#1301](https://github.com/gianlucamazza/xllama/pull/1301) cover file
+identity, offset reads, Stop before submission, drain, renewal and reopen in
+an isolated Developer Mode package. Pending disk cancellation on Xbox remains
+untested.
+
+**P0 — M2.5 / #481.** Review the focused contributor diff against the upstream
+base and llama.cpp pin, preserving authorship. Resolve the
+[open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
+including the last owner leaving while I/O is pending and the turn covered by
+Stop. Check immutable file, slice and lease contracts before import. Keep UI,
+policy and GPU changes separate. The integrated CPU path still needs its own
+package identity and [Series S acceptance](https://github.com/gianlucamazza/xllama/pull/692).
+Record logical Reader bytes separately from physical I/O, sample process
+memory and headroom, and verify normal completion before checking process exit.
+
+### M2.6 and later work
+
+**P0 — M2.6.** The [Series S router diagnostic](https://github.com/vetax-by/xllama/issues/3#issuecomment-8146094809)
 reports an 11-coordinate swap in the L34 router input that flips the fourth
 expert in both directions. It is a bounded intervention on that token, not
 a proof of the earlier L21 mechanism or whole-model CPU/hybrid parity.
