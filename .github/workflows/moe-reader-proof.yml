@@ -1,0 +1,38 @@
+name: MoE Reader verification
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/moe-reader-proof.yml"
+      - "bench/moe-streaming/windows-reader/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reader:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      # MIT, vetax-by. Only the adapter, staged core and original smoke test
+      # are inputs. Do not execute the fork's build scripts or load its app.
+      - uses: actions/checkout@v7
+        with:
+          repository: vetax-by/xllama
+          ref: 4e7e71ba970cb810f0d9f3ba54c57a5515e184f5
+          path: build/reader-candidate
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /include/xllama/staged_reader_core.h
+            /src/bridge/uwp/windows_held_reader.h
+            /src/bridge/uwp/windows_held_reader.cpp
+            /tests/windows/held-reader/smoke.cpp
+      - run: cmake -S bench/moe-streaming/windows-reader -B build/reader-proof -A x64
+      - run: cmake --build build/reader-proof --config Release
+      - run: ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
