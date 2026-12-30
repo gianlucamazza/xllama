@@ -10,6 +10,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/moe-stream.yml"
+      - "bench/moe-streaming/*.cpp"
+      - "bench/moe-streaming/*.h"
       - "patches/**"
       - "llama.cpp"
       - "scripts/apply-llama-patches.sh"
@@ -26,6 +28,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "bench/moe-streaming/*.cpp"
+      - "bench/moe-streaming/*.h"
       - "patches/**"
       - "llama.cpp"
       - "scripts/apply-moe-patches.sh"
@@ -64,8 +68,8 @@ jobs:
       - name: Configure linux-moe
         run: cmake --preset linux-moe
 
-      - name: Build xllama-tests
-        run: cmake --build build/linux-moe --target xllama-tests -j"$(nproc)"
+      - name: Build tests and parity capture tools
+        run: cmake --build build/linux-moe --target xllama-tests moe-resident-reference moe-streamed-capture -j"$(nproc)"
 
       # Fails if no MoE case runs, so the job cannot pass by matching nothing.
       - name: MoE cases

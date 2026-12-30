@@ -223,6 +223,8 @@ Use a fresh output directory for each run and retain it only after a successful 
 
 ## Running the 8B campaign
 
+Both capture tools default to one CPU thread. To repeat a bound campaign with four, export `XLLAMA_MOE_THREADS=4` before **both** captures, use the matching checkpoint's bound declaration as input and pass `--threads 4` to `declare`. The tools check the decode and batch thread counts on the context. Keep `--candidate` fixed to the build commit for both `declare` and `seal`. A missing or mismatched thread count in any new capture invalidates the run. Older sealed evidence remains independently verifiable.
+
 A new llama.cpp pin or candidate needs its own declaration. Commit it before any streamed run. The [declaration for the v0.8.0 pin](parity-preparation-8b-v080.json) and its [result](../../docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md) were made this way:
 
 ```bash
