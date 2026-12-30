@@ -14,7 +14,8 @@ ACTION = re.compile(r"\[autopilot\] action (\d+) send (start|end)")
 SHIFT = re.compile(r"\[xllama\] session: context shift — evicted (\d+) tokens past "
                    r"keep=(\d+), kv now (\d+) of (\d+) \(rebuilt from (\d+)\) \(#169/#723\)")
 GENERATE = re.compile(r"\[xllama\] session generate: n=\d+ prefill=(\d+\.\d+)ms "
-                      r"\((\d+) tok\) reuse=([01]) drafted=\d+ spec_accept=\d+")
+                      r"\((\d+) tok\) reuse=([01]) drafted=\d+ spec_accept=\d+"
+                      r"(?: ttft=\d+\.\d+ms decode=\d+\.\d+ms peak_ws_mb=\d+ n_ctx=\d+)?")
 
 
 def extended_plan(plan):

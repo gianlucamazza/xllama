@@ -1,0 +1,475 @@
+00:48:26.093 [xllama] App::App()
+00:48:26.178 [xllama] App::App() complete
+00:48:26.334 [xllama] App::OnLaunched
+00:48:26.336 [xllama] bounds mode: UseCoreWindow
+00:48:26.344 [xllama] building MainPageController
+00:48:26.386 [xllama] MainPageController built
+[xllama] EnsureModel: begin 'lfm25-350m'
+00:48:26.395 [xllama] MainPageController init done
+00:48:26.396 [xllama] Window.Content set
+00:48:26.396 [xllama] Window activated
+00:48:26.409 [caprec] AppRecordingManager present=0 GraphicsCaptureSession present=1
+00:48:26.409 [mic] AudioGraph present=1 MediaCapture present=1 (presence is not permission — see uwp-constraints.md)
+00:48:26.409 [storage] LocalState volume=Q: capacity_mb=30719 free_mb=2182 available_mb=2182
+00:48:26.411 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[gcprobe] session_present=1 item_present=1 viable=0 encoder=0 presence_error=0 duration_us=3407
+[manifest] merging LocalState\manifest.json override (per-entry)
+00:48:26.416 [xllama] api.flag detected -> starting LAN HTTP endpoint
+[xllama] EnsureModel: 'lfm25-350m' already provisioned
+[xllama] api: token off (no api-token.txt)
+[xllama] api: browser origins default: vscode-webview://* vscode-file://* app://* tauri://*
+[xllama] api: hosts IP addresses, single-label and .local names
+[xllama] api: listening on 0.0.0.0:11434 (OpenAI-compat /v1/chat/completions)
+[autopilot] flag detected
+[autopilot] action 0 set_routing start
+[autopilot] action 0 set_routing end
+[autopilot] action 1 set_system_prompt start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[autopilot] action 1 set_system_prompt end
+[autopilot] action 2 set_model start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] EnsureModel: begin 'lfm25-1.2b-instruct'
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] EnsureModel: 'lfm25-1.2b-instruct' already provisioned
+[xllama] session preload skipped: model 'lfm25-1.2b-instruct': another preload is running, retrying when it ends
+[llama] load_tensors:          CPU model buffer size =     0.00 MiB
+[llama] load_tensors:   CPU_REPACK model buffer size =     0.00 MiB
+[llama] llama_context:        CPU  output buffer size =     0.25 MiB
+[llama] llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.00 MiB
+[llama] resolve_fused_ops: Flash Attention enabled
+[llama] sched_reserve:        CPU compute buffer size =   140.02 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[llama] llama_model_loader: mmap is not supported on this platform
+[llama] load_tensors:          CPU model buffer size =    52.75 MiB
+[llama] load_tensors:   CPU_REPACK model buffer size =   154.12 MiB
+[xllama] ws after model load: 319 MB
+[xllama] Session: GGUF model loaded via llama.cpp (persistent)
+[xllama] session preload done: model 'lfm25-350m'
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] ws before d3d12: 104 MB
+[xllama] d3d12: prefill_columns=1
+[xllama] d3d12: bias_add=0
+[xllama] d3d12: rope=0
+[xllama] d3d12: gpu_quant=0
+[xllama] d3d12: flash_decode=0
+[xllama] d3d12: swiglu=0
+[xllama] d3d12: segment=0
+[xllama] d3d12: dispatch_timing=0
+[llama] register_backend: registered backend D3D12 (1 devices)
+[llama] register_device: registered device D3D12 (xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, F32 bias add and ROPE))
+[xllama] gguf gpu layers: tied token_embd in D3D12_Weights
+[xllama] ws after d3d12 init: 115 MB
+[xllama] gguf gpu layers: 99 on D3D12
+[llama] llama_prepare_model_devices: using device D3D12 (xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, F32 bias add and ROPE)) (unknown id) - 3776 MiB free
+[llama] load_tensors: layer   0 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   1 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   2 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   3 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   4 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   5 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   6 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   7 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   8 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   9 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  10 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  11 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  12 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  13 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  14 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  15 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  16 assigned to device D3D12, is_swa = 0
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] done_getting_tensors: tensor 'token_embd.weight' (q6_K) (and 148 others) cannot be used with preferred buffer type CPU_REPACK, using D3D12_Weights instead
+[llama] load_tensors: offloading output layer to GPU
+[llama] load_tensors: offloading 15 repeating layers to GPU
+[llama] load_tensors: offloaded 17/17 layers to GPU
+[llama] load_tensors:          CPU model buffer size =     0.00 MiB
+[llama] load_tensors: D3D12_Weights model buffer size =     0.00 MiB
+[llama] llama_context: D3D12_Host  output buffer size =     0.25 MiB
+[llama] llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.00 MiB
+[llama] sched_reserve: D3D12_Host compute buffer size =    72.02 MiB
+[llama] sched_reserve: D3D12_Host compute buffer size =    72.02 MiB
+[xllama] d3d12: 0 graph_compute calls, 0 dispatches, 0.0 ms wall (0.0 ms GPU), 0 c4 dispatches
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 856 MB (weights 662, context 49, compute 145), device 805 MB, 128 MB in use
+[llama] llama_model_loader: mmap is not supported on this platform
+[llama] llama_prepare_model_devices: using device D3D12 (xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, F32 bias add and ROPE)) (unknown id) - 3776 MiB free
+[llama] load_tensors: layer   0 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   1 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   2 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   3 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   4 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   5 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   6 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   7 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   8 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   9 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  10 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  11 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  12 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  13 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  14 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  15 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  16 assigned to device D3D12, is_swa = 0
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] done_getting_tensors: tensor 'token_embd.weight' (q6_K) (and 148 others) cannot be used with preferred buffer type CPU_REPACK, using D3D12_Weights instead
+[xllama] d3d12: D3D12_Weights buffer 660.8 MiB
+[llama] load_tensors: offloading output layer to GPU
+[llama] load_tensors: offloading 15 repeating layers to GPU
+[llama] load_tensors: offloaded 17/17 layers to GPU
+[llama] load_tensors:          CPU model buffer size =     0.50 MiB
+[llama] load_tensors: D3D12_Weights model buffer size =   660.77 MiB
+[llama] load_all_data: buffer type D3D12_Weights is not the default buffer type for device D3D12 for async uploads
+[xllama] ws after model load: 796 MB
+[xllama] Session: GGUF model loaded via llama.cpp (persistent)
+[xllama] session preload done: model 'lfm25-1.2b-instruct'
+[autopilot] action 2 set_model end
+[autopilot] action 3 set_kv_reuse start
+[autopilot] action 3 set_kv_reuse end
+[autopilot] action 4 set_sampling start
+[autopilot] action 4 set_sampling end
+[autopilot] action 5 load_chat start
+[autopilot] action 5 load_chat end
+[autopilot] action 6 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[llama] llama_context: D3D12_Host  output buffer size =     0.25 MiB
+[llama] llama_kv_cache:        CPU KV buffer size =    48.00 MiB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.16 MiB
+[xllama] d3d12: D3D12_Host buffer 72.0 MiB
+[llama] sched_reserve: D3D12_Host compute buffer size =    72.02 MiB
+[xllama] ws after context: 925 MB
+[xllama] gguf gpu layers placed: 17 (requested 99), 692870400 bytes in D3D12_Weights
+[xllama] session D3D12 memory: n_ctx=4096 context_bytes=0 compute_bytes=75516416 dxgi_available=1 dxgi_current_mb=774 dxgi_budget_mb=3801
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=1
+[xllama] prompt budget: 2143 tok exact, dropped 0 old turn(s), n_ctx 4096, reply 64
+[xllama] prefill starting: 2143 tokens
+[xllama] session: prefix checkpoints captured to 2135 of 2143 tokens (hybrid, 5 held, 801 KiB partial state)
+[xllama] prefill done: 2143 tokens in 9683 ms
+[xllama] d3d12-phase phase=prefill calls=432 submissions=432 dispatches=564 wall_ms=7917.725 quant_ms=213.518 record_ms=9.998 exec_wait_ms=7682.315 gpu_ms=7103.699 ts_valid=432 ts_missing=0 flush_end=432 flush_input=0 flush_scratch=0
+[xllama] EOG after 36 tokens
+[xllama] d3d12-phase phase=decode calls=2592 submissions=2592 dispatches=3384 wall_ms=365.976 quant_ms=3.451 record_ms=10.526 exec_wait_ms=338.365 gpu_ms=204.128 ts_valid=2592 ts_missing=0 flush_end=2592 flush_input=0 flush_scratch=0
+[xllama] session generate: n=36 prefill=9683.3ms (2143 tok) reuse=0 drafted=0 spec_accept=0 ttft=9683.7ms decode=920.0ms peak_ws_mb=934 n_ctx=4096
+[autopilot] action 6 send end
+[autopilot] action 7 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 76 tokens
+[xllama] prefill done: 76 tokens in 470 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=272.620 quant_ms=6.335 record_ms=1.447 exec_wait_ms=263.640 gpu_ms=255.718 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1282 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=656.968 quant_ms=6.206 record_ms=19.794 exec_wait_ms=605.232 gpu_ms=363.275 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=469.7ms (76 tok) reuse=1 drafted=0 spec_accept=0 ttft=469.9ms decode=1282.4ms peak_ws_mb=934 n_ctx=4096
+[autopilot] action 7 send end
+[autopilot] action 8 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 84 tokens
+[xllama] prefill done: 84 tokens in 515 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=317.122 quant_ms=6.770 record_ms=0.931 exec_wait_ms=308.568 gpu_ms=281.973 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1344 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=676.608 quant_ms=6.151 record_ms=18.692 exec_wait_ms=627.317 gpu_ms=362.819 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=514.6ms (84 tok) reuse=1 drafted=0 spec_accept=0 ttft=514.8ms decode=1344.0ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 8 send end
+[autopilot] action 9 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 84 tokens
+[xllama] prefill done: 84 tokens in 508 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=299.579 quant_ms=6.757 record_ms=1.268 exec_wait_ms=290.453 gpu_ms=283.328 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1411 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=695.777 quant_ms=6.173 record_ms=19.702 exec_wait_ms=643.577 gpu_ms=362.875 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=508.1ms (84 tok) reuse=1 drafted=0 spec_accept=0 ttft=508.3ms decode=1410.8ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 9 send end
+[autopilot] action 10 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 84 tokens
+[xllama] prefill done: 84 tokens in 1002 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=788.392 quant_ms=6.945 record_ms=0.955 exec_wait_ms=779.591 gpu_ms=282.131 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1500 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=671.107 quant_ms=6.101 record_ms=18.860 exec_wait_ms=622.321 gpu_ms=363.182 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=1001.9ms (84 tok) reuse=1 drafted=0 spec_accept=0 ttft=1002.2ms decode=1500.0ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 10 send end
+[autopilot] action 11 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 541 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=307.914 quant_ms=7.152 record_ms=0.951 exec_wait_ms=298.914 gpu_ms=292.433 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1515 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=659.513 quant_ms=6.113 record_ms=18.777 exec_wait_ms=609.743 gpu_ms=363.040 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=540.8ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=541.0ms decode=1514.9ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 11 send end
+[autopilot] action 12 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 520 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=322.322 quant_ms=9.285 record_ms=1.243 exec_wait_ms=310.717 gpu_ms=292.437 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2087 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=907.081 quant_ms=6.242 record_ms=45.980 exec_wait_ms=790.484 gpu_ms=362.965 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=520.0ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=520.3ms decode=2087.2ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 12 send end
+[autopilot] action 13 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 560 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=306.830 quant_ms=7.105 record_ms=0.968 exec_wait_ms=297.862 gpu_ms=291.518 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2077 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=671.184 quant_ms=6.092 record_ms=18.927 exec_wait_ms=622.465 gpu_ms=362.890 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=559.9ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=560.1ms decode=2076.7ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 13 send end
+[autopilot] action 14 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 573 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=306.625 quant_ms=7.098 record_ms=0.932 exec_wait_ms=297.738 gpu_ms=291.360 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2236 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=676.433 quant_ms=6.204 record_ms=19.276 exec_wait_ms=627.098 gpu_ms=362.942 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=573.3ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=573.5ms decode=2236.2ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 14 send end
+[autopilot] action 15 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 541 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=314.642 quant_ms=7.219 record_ms=1.167 exec_wait_ms=305.233 gpu_ms=290.948 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2236 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=703.629 quant_ms=6.303 record_ms=20.416 exec_wait_ms=652.063 gpu_ms=363.389 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=540.6ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=540.8ms decode=2235.9ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 15 send end
+[autopilot] action 16 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 593 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=310.603 quant_ms=7.235 record_ms=1.426 exec_wait_ms=300.836 gpu_ms=292.868 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2607 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=726.497 quant_ms=6.257 record_ms=19.495 exec_wait_ms=653.307 gpu_ms=363.259 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=593.3ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=593.6ms decode=2607.2ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 16 send end
+[autopilot] action 17 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 1089 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=805.282 quant_ms=7.053 record_ms=1.173 exec_wait_ms=796.008 gpu_ms=291.833 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2917 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1004.404 quant_ms=6.296 record_ms=71.451 exec_wait_ms=848.412 gpu_ms=362.708 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=1088.8ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=1089.0ms decode=2917.6ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 17 send end
+[autopilot] action 18 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 616 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=307.475 quant_ms=7.130 record_ms=0.958 exec_wait_ms=298.539 gpu_ms=291.885 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2992 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=665.762 quant_ms=6.157 record_ms=18.866 exec_wait_ms=617.113 gpu_ms=362.876 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=616.2ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=616.4ms decode=2991.7ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 18 send end
+[autopilot] action 19 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 637 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=369.111 quant_ms=7.120 record_ms=0.970 exec_wait_ms=360.076 gpu_ms=292.570 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] d3d12-phase phase=decode calls=2736 submissions=2736 dispatches=3572 wall_ms=904.339 quant_ms=3.760 record_ms=11.379 exec_wait_ms=875.037 gpu_ms=215.391 ts_valid=2736 ts_missing=0 flush_end=2736 flush_input=0 flush_scratch=0
+[xllama] session generate: n=38 prefill=637.3ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=637.5ms decode=2998.7ms peak_ws_mb=939 n_ctx=4096
+[autopilot] action 19 send end
+[autopilot] action 20 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] session: context shift — evicted 2098 tokens past keep=13, kv now 1998 of 4096 (rebuilt from 0) (#169/#723)
+[xllama] prefill starting: 2085 tokens
+[xllama] session: prefix checkpoints captured to 2077 of 2085 tokens (hybrid, 6 held, 961 KiB partial state)
+[xllama] prefill done: 2085 tokens in 9052 ms
+[xllama] d3d12-phase phase=prefill calls=504 submissions=504 dispatches=658 wall_ms=7195.041 quant_ms=207.199 record_ms=9.867 exec_wait_ms=6969.246 gpu_ms=6912.152 ts_valid=504 ts_missing=0 flush_end=504 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2144 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1168.126 quant_ms=6.214 record_ms=19.961 exec_wait_ms=1116.572 gpu_ms=363.477 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=9051.6ms (2085 tok) reuse=1 drafted=0 spec_accept=0 ttft=9051.8ms decode=2144.2ms peak_ws_mb=940 n_ctx=4096
+[autopilot] action 20 send end
+[autopilot] action 21 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 530 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=310.192 quant_ms=7.927 record_ms=1.411 exec_wait_ms=299.641 gpu_ms=292.396 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1306 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=657.544 quant_ms=6.250 record_ms=20.010 exec_wait_ms=605.949 gpu_ms=363.405 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=529.8ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=530.1ms decode=1306.2ms peak_ws_mb=940 n_ctx=4096
+[autopilot] action 21 send end
+[autopilot] action 22 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 535 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=307.608 quant_ms=7.138 record_ms=0.950 exec_wait_ms=298.661 gpu_ms=292.014 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1473 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=655.502 quant_ms=6.184 record_ms=18.945 exec_wait_ms=605.780 gpu_ms=363.137 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=535.0ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=535.2ms decode=1473.3ms peak_ws_mb=940 n_ctx=4096
+[autopilot] action 22 send end
+[autopilot] action 23 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 562 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=316.147 quant_ms=7.115 record_ms=0.966 exec_wait_ms=307.152 gpu_ms=293.039 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1646 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=658.111 quant_ms=6.146 record_ms=18.803 exec_wait_ms=608.941 gpu_ms=363.364 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=561.5ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=561.7ms decode=1646.5ms peak_ws_mb=940 n_ctx=4096
+[autopilot] action 23 send end
+[autopilot] action 24 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 561 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=379.924 quant_ms=7.325 record_ms=1.241 exec_wait_ms=370.277 gpu_ms=292.062 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2403 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1182.538 quant_ms=6.275 record_ms=20.369 exec_wait_ms=1130.681 gpu_ms=363.250 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=560.5ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=560.7ms decode=2403.1ms peak_ws_mb=942 n_ctx=4096
+[autopilot] action 24 send end
+[autopilot] action 25 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 561 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=371.923 quant_ms=7.161 record_ms=1.243 exec_wait_ms=362.433 gpu_ms=292.794 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2076 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=942.326 quant_ms=6.203 record_ms=19.690 exec_wait_ms=880.981 gpu_ms=362.867 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=561.4ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=561.6ms decode=2076.4ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 25 send end
+[autopilot] action 26 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 577 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=371.225 quant_ms=7.082 record_ms=1.116 exec_wait_ms=362.044 gpu_ms=291.721 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2176 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=660.070 quant_ms=6.137 record_ms=18.772 exec_wait_ms=611.076 gpu_ms=362.291 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=576.8ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=577.0ms decode=2176.8ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 26 send end
+[autopilot] action 27 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 600 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=310.845 quant_ms=7.138 record_ms=1.195 exec_wait_ms=301.406 gpu_ms=292.203 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2848 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1316.197 quant_ms=6.219 record_ms=20.499 exec_wait_ms=1264.543 gpu_ms=363.055 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=599.9ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=600.1ms decode=2848.4ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 27 send end
+[autopilot] action 28 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 606 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=309.826 quant_ms=7.305 record_ms=1.246 exec_wait_ms=300.170 gpu_ms=291.506 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2346 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=877.998 quant_ms=6.204 record_ms=20.247 exec_wait_ms=826.167 gpu_ms=362.608 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=606.0ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=606.2ms decode=2345.7ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 28 send end
+[autopilot] action 29 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 618 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=308.341 quant_ms=7.068 record_ms=0.936 exec_wait_ms=299.462 gpu_ms=292.871 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2917 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=679.047 quant_ms=6.168 record_ms=19.078 exec_wait_ms=628.636 gpu_ms=363.078 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=618.2ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=618.4ms decode=2916.8ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 29 send end
+[autopilot] action 30 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 629 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=312.929 quant_ms=7.489 record_ms=3.318 exec_wait_ms=301.047 gpu_ms=292.296 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (3131 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1349.342 quant_ms=6.235 record_ms=114.411 exec_wait_ms=1203.666 gpu_ms=363.400 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=629.3ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=629.5ms decode=3130.8ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 30 send end
+[autopilot] action 31 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 637 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=308.991 quant_ms=7.049 record_ms=0.935 exec_wait_ms=300.118 gpu_ms=293.296 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (3336 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=693.666 quant_ms=6.164 record_ms=19.325 exec_wait_ms=643.339 gpu_ms=364.964 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=636.6ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=636.8ms decode=3336.3ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 31 send end
+[autopilot] action 32 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 653 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=308.786 quant_ms=7.144 record_ms=1.188 exec_wait_ms=299.389 gpu_ms=292.245 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (3303 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=849.459 quant_ms=6.251 record_ms=20.563 exec_wait_ms=784.074 gpu_ms=363.407 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=653.0ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=653.3ms decode=3303.3ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 32 send end
+[autopilot] action 33 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 644 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=379.007 quant_ms=7.173 record_ms=1.238 exec_wait_ms=368.898 gpu_ms=292.682 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] d3d12-phase phase=decode calls=3456 submissions=3456 dispatches=4512 wall_ms=1313.380 quant_ms=4.692 record_ms=15.713 exec_wait_ms=1274.160 gpu_ms=272.591 ts_valid=3456 ts_missing=0 flush_end=3456 flush_input=0 flush_scratch=0
+[xllama] session generate: n=48 prefill=644.2ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=644.5ms decode=3843.8ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 33 send end
+[autopilot] action 34 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] session: context shift — evicted 2069 tokens past keep=13, kv now 2027 of 4096 (rebuilt from 13) (#169/#723)
+[xllama] prefill starting: 2101 tokens
+[xllama] session: prefix checkpoints captured to 2106 of 2114 tokens (hybrid, 6 held, 961 KiB partial state)
+[xllama] prefill done: 2101 tokens in 9985 ms
+[xllama] d3d12-phase phase=prefill calls=432 submissions=432 dispatches=564 wall_ms=7742.756 quant_ms=205.906 record_ms=7.593 exec_wait_ms=7522.629 gpu_ms=6961.050 ts_valid=432 ts_missing=0 flush_end=432 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1644 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=651.732 quant_ms=6.150 record_ms=18.626 exec_wait_ms=602.636 gpu_ms=363.485 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=9985.5ms (2101 tok) reuse=1 drafted=0 spec_accept=0 ttft=9985.7ms decode=1644.0ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 34 send end
+[autopilot] action 35 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 546 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=319.128 quant_ms=7.133 record_ms=0.966 exec_wait_ms=310.139 gpu_ms=292.553 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (1899 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=654.495 quant_ms=6.199 record_ms=18.915 exec_wait_ms=605.328 gpu_ms=363.464 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=545.7ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=545.9ms decode=1899.4ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 35 send end
+[autopilot] action 36 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 579 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=307.670 quant_ms=7.169 record_ms=0.918 exec_wait_ms=298.674 gpu_ms=292.179 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2242 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=1186.929 quant_ms=6.118 record_ms=18.910 exec_wait_ms=1138.013 gpu_ms=363.048 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=579.3ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=579.6ms decode=2241.7ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 36 send end
+[autopilot] action 37 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 572 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=309.688 quant_ms=7.284 record_ms=1.209 exec_wait_ms=300.152 gpu_ms=291.533 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2035 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=661.571 quant_ms=6.223 record_ms=20.418 exec_wait_ms=610.728 gpu_ms=363.144 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=572.1ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=572.3ms decode=2035.5ms peak_ws_mb=946 n_ctx=4096
+[autopilot] action 37 send end
+[autopilot] action 38 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 600 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=307.551 quant_ms=7.097 record_ms=0.935 exec_wait_ms=298.657 gpu_ms=292.167 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2466 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=691.436 quant_ms=6.131 record_ms=18.829 exec_wait_ms=642.750 gpu_ms=363.310 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=599.6ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=599.8ms decode=2466.2ms peak_ws_mb=950 n_ctx=4096
+[autopilot] action 38 send end
+[autopilot] action 39 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 566 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=316.438 quant_ms=7.152 record_ms=1.036 exec_wait_ms=307.298 gpu_ms=292.900 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2064 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=674.486 quant_ms=6.121 record_ms=18.936 exec_wait_ms=625.481 gpu_ms=363.580 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=566.5ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=566.7ms decode=2063.9ms peak_ws_mb=950 n_ctx=4096
+[autopilot] action 39 send end
+[autopilot] action 40 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 87 tokens
+[xllama] prefill done: 87 tokens in 1138 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=821.764 quant_ms=7.282 record_ms=1.006 exec_wait_ms=812.529 gpu_ms=294.039 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2501 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=679.221 quant_ms=6.103 record_ms=18.904 exec_wait_ms=630.086 gpu_ms=362.898 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=1138.0ms (87 tok) reuse=1 drafted=0 spec_accept=0 ttft=1138.2ms decode=2500.6ms peak_ws_mb=950 n_ctx=4096
+[autopilot] action 40 send end
+[autopilot] action 41 send start
+[manifest] merging LocalState\manifest.json override (per-entry)
+[xllama] prefill starting: 16 tokens
+[xllama] prefill done: 16 tokens in 670 ms
+[xllama] d3d12-phase phase=prefill calls=72 submissions=72 dispatches=94 wall_ms=62.539 quant_ms=1.263 record_ms=0.409 exec_wait_ms=60.392 gpu_ms=55.793 ts_valid=72 ts_missing=0 flush_end=72 flush_input=0 flush_scratch=0
+[xllama] decode progress: 64/64 tokens (2630 ms)
+[xllama] d3d12-phase phase=decode calls=4608 submissions=4608 dispatches=6016 wall_ms=671.122 quant_ms=6.149 record_ms=18.752 exec_wait_ms=622.460 gpu_ms=363.069 ts_valid=4608 ts_missing=0 flush_end=4608 flush_input=0 flush_scratch=0
+[xllama] session generate: n=64 prefill=669.8ms (16 tok) reuse=1 drafted=0 spec_accept=0 ttft=670.0ms decode=2630.1ms peak_ws_mb=950 n_ctx=4096
+[autopilot] action 41 send end
+[autopilot] action 42 quit start
+[autopilot] action 42 quit
+[autopilot] driver exit: ok
