@@ -2,7 +2,8 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.17.0.0**. Its package uses the
+The Developer Mode source version is **1.17.0.0**. For the latest published package,
+see [GitHub Releases](https://github.com/gianlucamazza/xllama/releases/latest). The package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
@@ -17,8 +18,8 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next release.** Releases 1.13.0 to
-   1.17.0 are out. The release notes list what each one ships:
+1. **Engineering consolidation and the next release.** The release notes describe
+   changes from 1.13.0 through 1.17.0:
    [1.13](docs/releases/v1.13.0.md), [1.14](docs/releases/v1.14.0.md),
    [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md), [1.16.1](docs/releases/v1.16.1.md) and [1.17](docs/releases/v1.17.0.md). Keep the
    reproducibility, runtime and client validation work in
