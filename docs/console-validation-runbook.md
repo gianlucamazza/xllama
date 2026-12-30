@@ -491,6 +491,7 @@ new tokens, prefill duration and intervening completed sends. New tokens equal
 the prefill count minus the surviving tokens replayed after prefix restoration.
 Commit the directory with the package artifact digest and source CI run; only
 that package-bound receipt is Series S evidence for #725.
+See the [Series S results](../bench/results/2026-12-30-hybrid-shifts-series-s/README.md) for both models.
 The [Linux checkpoint receipt](research/evidence/2026-11-28-hybrid-shifts/receipt.json)
 covers the 128-token cold-continuation tests.
 

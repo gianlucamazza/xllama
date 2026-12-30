@@ -1,0 +1,13 @@
+{
+  "model": "lfm25-1.2b-instruct",
+  "routing": 0,
+  "kv_reuse": true,
+  "system_prompt": "You are a helpful AI assistant.",
+  "sampling": {
+    "n_predict": 64,
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1
+  }
+}
