@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-#ifdef XLLAMA_UWP
+#ifdef _WIN32
     #ifndef WIN32_LEAN_AND_MEAN
         #define WIN32_LEAN_AND_MEAN
     #endif
@@ -21,6 +21,8 @@
     #include <windows.h>
     #define PSAPI_VERSION 2
     #include <psapi.h>
+#endif
+#ifdef XLLAMA_UWP
     #include <unknwn.h>
     #include <winrt/Windows.Storage.h>
     #include <winrt/Windows.System.h>
@@ -74,7 +76,7 @@ void log_output(const std::string& msg) noexcept {
 }
 
 std::size_t peak_working_set_mb() noexcept {
-#ifdef XLLAMA_UWP
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc{};
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
         return pmc.PeakWorkingSetSize / (1024 * 1024);
@@ -99,7 +101,7 @@ std::size_t peak_working_set_mb() noexcept {
 }
 
 std::size_t working_set_mb() noexcept {
-#ifdef XLLAMA_UWP
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc{};
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
         return pmc.WorkingSetSize / (1024 * 1024);
@@ -135,7 +137,7 @@ std::size_t app_memory_limit_mb() noexcept {
 }
 
 std::size_t avail_phys_mb() noexcept {
-#ifdef XLLAMA_UWP
+#ifdef _WIN32
     MEMORYSTATUSEX ms{};
     ms.dwLength = sizeof(ms);
     if (GlobalMemoryStatusEx(&ms))

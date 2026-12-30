@@ -1,0 +1,54 @@
+name: GDK PC
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/gdk-pc.yml"
+      - ".github/tool-versions.conf"
+      - ".python-version"
+      - "CMakeLists.txt"
+      - "tests/gdk-pc/**"
+      - "demo/lantern-gate/**"
+      - "include/xllama/**"
+      - "src/bridge/**"
+      - "scripts/apply-*-patches.sh"
+      - "scripts/cpu-smoke-fixture.py"
+      - "patches/**"
+      - "llama.cpp"
+      - "vendor/md4c/**"
+      - "shaders/generated/**"
+      - "uwp/Assets/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: GDK PC (MSVC, core only)
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Prepare patched sources and fixture
+        shell: bash
+        run: |
+          grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+          source .github/tool-versions.conf
+          python -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
+          bash scripts/apply-llama-patches.sh
+          python scripts/cpu-smoke-fixture.py build/model.gguf
+      - name: Restore public GDK
+        run: nuget install Microsoft.GDK.PC -Version $env:GDK_PC_VERSION -Source https://api.nuget.org/v3/index.json -OutputDirectory build/gdk-sdk -NonInteractive
+      - name: Configure Windows x64
+        run: |
+          $env:Path = "$env:ProgramFiles\Git\bin;$env:Path"
+          $kit = Resolve-Path "build/gdk-sdk/Microsoft.GDK.PC.$env:GDK_PC_VERSION/native/*/GRDK/GameKit"
+          cmake -S . -B build/gdk-pc -G "Visual Studio 17 2022" -A x64 -DXLLAMA_TARGET=gdk-pc "-DXLLAMA_GDK_GAMEKIT=$kit"
+      - run: cmake --build build/gdk-pc --config Release --target xllama-gdk-smoke xllama-lantern-gate --parallel 3
+      - name: Exercise GGUF without Gaming Services
+        run: python tests/gdk-pc/validate.py build/gdk-pc/Release/xllama-gdk-smoke.exe build/model.gguf --core-only

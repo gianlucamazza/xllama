@@ -94,9 +94,9 @@ What that covers and what it does not:
   studio could reuse its inference code in its own game. That path isn't
   built or tested: today xllama runs on the console as a Developer Mode app or as the reduced
   Store app.
-  Nobody has built the core with Microsoft's GDK or run it inside a published
-  game. There is no packaged library and no engine integration. No ID@Xbox. Do
-  not claim otherwise.
+  The [public GDK PC smoke](reuse-in-a-game.md#gdk-pc-smoke) is a Windows
+  build experiment. Xbox GDKX and integration in a published game remain
+  untested. There is no packaged engine library or ID@Xbox affiliation.
 - **LAN is a probe, not a product contract.** Unauthenticated,
   foreground-only, single-slot. See [api-endpoint.md](api-endpoint.md).
 - **Numbers are measured.** Published tok/s come from `bench/results/` via

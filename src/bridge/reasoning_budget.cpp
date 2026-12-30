@@ -4,6 +4,7 @@
 #include "xllama/reasoning_budget.h"
 
 #include "xllama/thinking_split.h"
+#include "xllama/utf8_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,28 +20,6 @@ constexpr std::size_t kTailBytes = std::max(kThinkOpenTag.size(), kThinkCloseTag
 void keep_tail(std::string& tail) {
     if (tail.size() > kTailBytes)
         tail.erase(0, tail.size() - kTailBytes);
-}
-
-// The text ends inside a UTF-8 sequence: a lead byte whose continuation bytes
-// have not all arrived.
-bool ends_in_partial_utf8(std::string_view text) {
-    std::size_t n = 0; // continuation bytes at the end
-    for (auto it = text.rbegin(); it != text.rend() && n < 4; ++it) {
-        const auto c = static_cast<unsigned char>(*it);
-        if ((c & 0xC0) == 0x80) {
-            ++n;
-            continue;
-        }
-        std::size_t need = 0;
-        if ((c & 0xE0) == 0xC0)
-            need = 1;
-        else if ((c & 0xF0) == 0xE0)
-            need = 2;
-        else if ((c & 0xF8) == 0xF0)
-            need = 3;
-        return n < need;
-    }
-    return false;
 }
 
 // The text ends with a proper, non-empty prefix of |tag| ("</thi").

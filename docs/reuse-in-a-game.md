@@ -21,7 +21,7 @@ error and points at `scripts/build-uwp.ps1`.
 The headers are WinRT-free and host-testable. Two front ends call the core
 today: `xllama-cli` on Linux, and the C++/WinRT app under `uwp/`.
 
-The core is built today for Linux and UWP only.
+The [GDK PC smoke](#gdk-pc-smoke) is a separate build of the same core.
 
 ## Portable core versus UWP / Developer Mode
 
@@ -60,13 +60,101 @@ These are not the portable core:
 `include/xllama/catalog_trust.h` is compiled only with `XLLAMA_UWP` and is
 used by the downloader.
 
+## GDK PC smoke
+
+The experimental `gdk-pc` CMake target builds the static core and a Windows
+x64 console executable with the public [Microsoft.GDK.PC](https://www.nuget.org/packages/Microsoft.GDK.PC/2510.5.6322)
+package. The executable starts the Gaming Runtime, opens a local GGUF through
+`Session::create`, generates on CPU and releases the session before shutdown.
+It exits with a failure if initialization, model loading or decoding fails.
+The local test identity in `MicrosoftGame.config` is for unpackaged development.
+
+On Windows, use an x64 Visual Studio 2022 Developer PowerShell with the desktop
+C++ workload, Windows SDK, CMake, NuGet CLI and Git for Windows. Put Git's
+`bin` directory first on PATH so the patch checks use Git Bash. Install Gaming
+Services for the runtime test. From the repository root run
+
+```powershell
+$env:Path = "$env:ProgramFiles\Git\bin;$env:Path"
+git submodule update --init --recursive
+bash scripts/apply-llama-patches.sh
+nuget install Microsoft.GDK.PC -Version 2510.5.6322 -OutputDirectory build/gdk-sdk
+$kit = Resolve-Path build/gdk-sdk/Microsoft.GDK.PC.2510.5.6322/native/251005/GRDK/GameKit
+cmake -S . -B build/gdk-pc -G "Visual Studio 17 2022" -A x64 -DXLLAMA_TARGET=gdk-pc "-DXLLAMA_GDK_GAMEKIT=$kit"
+cmake --build build/gdk-pc --config Release --target xllama-gdk-smoke --parallel
+.\build\gdk-pc\Release\xllama-gdk-smoke.exe C:\models\stories260K.gguf
+```
+
+Substitute any small local causal GGUF for the example path. Keep the generated
+configuration and logos next to the executable. For a cross-build on Linux,
+extract the same NuGet archive and configure a fresh Ninja build with
+`--toolchain cmake/xwin-clang-cl.cmake -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF`,
+`-DXLLAMA_TARGET=gdk-pc` and `-DXLLAMA_GDK_GAMEKIT` pointing at the extracted
+`native/251005/GRDK/GameKit`. The toolchain uses the existing
+[xwin setup](../scripts/check-win-syntax.sh).
+
+For a repeatable native check with Python 3.12, run
+`python tests/gdk-pc/validate.py build/gdk-pc/Release/xllama-gdk-smoke.exe C:\models\stories260K.gguf`.
+It prints the platform and model digest, checks usage and missing-file errors,
+and runs two fresh processes per mode. The [Windows CI job](../.github/workflows/gdk-pc.yml)
+uses the verified synthetic CPU fixture with `--core-only`. Only the default
+validation command also requires Gaming Services.
+
+## Playable scene
+
+The separate [Lantern Gate target](../demo/lantern-gate/README.md) uses
+the same GDK PC configuration. Supply a local instruction GGUF with
+`--model` to enable the worker below. Without a model the scene uses authored
+replies. The quest is independent of model output.
+
+## Asynchronous dialogue
+
+The experimental [Dialogue](../include/xllama/dialogue.h) worker owns one
+conversation. Pass the process's existing `SessionHub`, a `SessionParams` with
+a local instruction GGUF path, and a positive reply limit. The hub must outlive
+the worker. The worker takes the hub lock for the whole turn and reports a
+busy session as a failure. The frame loop never takes that lock.
+
+1. Call `start(system, user)` with current world facts and player input.
+   Zero means busy. Save the returned turn ID otherwise.
+2. Call `poll()` each frame. Append streaming bytes to a temporary buffer
+   and render complete UTF-8 sequences. The bounded preview may stop updating
+   if the consumer falls behind. Replace it with the full text on `Completed`.
+3. Call `cancel(id)` to interrupt. Discard previews on `Cancelled` or `Failed`.
+   Consume the terminal update before starting another turn. Only successful
+   replies enter history. Each request uses a full prompt fitted to the
+   resident tokenizer and context.
+4. On replay, cancel the current turn, call `reset_history()` and keep polling
+   until the terminal update is consumed. The next request begins with an
+   empty conversation on the same resident model.
+5. Destroy the worker before shutting down the runtime. Destruction requests
+   cancellation and joins the thread. An in-progress model load must return
+   before shutdown can finish.
+
+Run `xllama-gdk-smoke.exe --dialogue path-to-instruction.gguf` to interrupt
+a streamed reply and verify the next turn. Use a model that streams long
+enough to interrupt. For the diagnostic without Gaming Services, put
+`--core-only` before `--dialogue`. Linux tests accept an optional local
+instruction GGUF via `XLLAMA_TEST_DIALOGUE_MODEL`.
+
+## Validation scope
+
+The clang-cl cross-build linked against `xgameruntime.lib`. Under Wine,
+`xllama-gdk-smoke.exe --core-only model.gguf` exercised CPU generation with
+`stories260K.gguf`. This explicit diagnostic skips runtime initialization.
+The same diagnostic with `--dialogue` and LFM2.5-350M Q4_0 cancelled the
+first streamed reply and completed the next turn. This checks recovery,
+without assessing dialogue quality or frame times.
+The default invocation reported `E_GAMERUNTIME_DLL_NOT_FOUND` under Wine.
+Native Windows execution with Gaming Services remains unverified.
+
 ## What has not been done
 
-Nobody has built this core with Microsoft's GDK. Nobody has run it inside a
-published game. There is no packaged library for a game engine, and there is
-no engine integration. Those statements are untested.
+The smoke covers neither GDKX on Xbox nor a game engine. There is no packaged
+engine library, published game integration, GPU validation or ORT build in
+this target.
 
-Do not read this note as a product claim that xllama is a game-runtime kit.
+See the [native validation and NPC demo plan](superpowers/plans/2026-12-28-gdk-pc-npc.md) for the next steps.
 
 ## Caveats a studio owns
 
