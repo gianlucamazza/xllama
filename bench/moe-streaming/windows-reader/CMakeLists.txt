@@ -1,0 +1,33 @@
+# Copyright (c) 2024 Gianluca Mazza
+# SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.22)
+project(reader_verification LANGUAGES CXX)
+enable_testing()
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(candidate "${root}/build/reader-candidate")
+set(adapter "${candidate}/src/bridge/uwp/windows_held_reader.cpp")
+function(reader_headers target)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_include_directories(${target} PRIVATE "${candidate}/src/bridge" "${candidate}/include"
+        "${root}/include" "${root}/llama.cpp/ggml/include")
+endfunction()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+    if(NOT CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION STREQUAL "10.0.22621.0")
+        message(FATAL_ERROR "Expected the xllama SDK, got ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+    endif()
+    add_library(reader-app STATIC app-partition.cpp)
+    reader_headers(reader-app)
+    target_compile_definitions(reader-app PRIVATE WINAPI_FAMILY=WINAPI_FAMILY_APP)
+    return()
+endif()
+
+add_executable(contributor-smoke "${candidate}/tests/windows/held-reader/smoke.cpp" "${adapter}")
+add_executable(reader-lifetime lifetime.cpp)
+foreach(target IN ITEMS contributor-smoke reader-lifetime)
+    reader_headers(${target})
+    target_link_libraries(${target} PRIVATE bcrypt)
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES TIMEOUT 45)
+endforeach()
