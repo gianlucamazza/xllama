@@ -2,11 +2,12 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.16.1.0**. Its package uses the
+The Developer Mode source version is **1.17.0.0**. For the latest published package,
+see [GitHub Releases](https://github.com/gianlucamazza/xllama/releases/latest). The package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.16.1.md),
+See the [release notes](docs/releases/v1.17.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -17,18 +18,18 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next release.** Releases 1.13.0 to
-   1.16.1 are out. The release notes list what each one ships:
+1. **Engineering consolidation and the next release.** The release notes describe
+   changes from 1.13.0 through 1.17.0:
    [1.13](docs/releases/v1.13.0.md), [1.14](docs/releases/v1.14.0.md),
-   [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md) and [1.16.1](docs/releases/v1.16.1.md). Keep the
+   [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md), [1.16.1](docs/releases/v1.16.1.md) and [1.17](docs/releases/v1.17.0.md). Keep the
    reproducibility, runtime and client validation work in
-   [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   the speech-to-text console gates
+   [#395](https://github.com/gianlucamazza/xllama/issues/395). The
+   [repeated context-shift measurements](bench/results/2026-12-30-hybrid-shifts-series-s/README.md)
+   for [#725](https://github.com/gianlucamazza/xllama/issues/725) are complete.
+   Open follow-ups include the speech-to-text console gates
    ([#1140](https://github.com/gianlucamazza/xllama/issues/1140)–[#1143](https://github.com/gianlucamazza/xllama/issues/1143))
    and dictation's muted-headset message
-   ([#1139](https://github.com/gianlucamazza/xllama/issues/1139)), repeated
-   hybrid shifts in one conversation
-   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), the D3D12
+   ([#1139](https://github.com/gianlucamazza/xllama/issues/1139)), the D3D12
    segment ([#753](https://github.com/gianlucamazza/xllama/issues/753)) and
    four-column prefill campaign
    ([#778](https://github.com/gianlucamazza/xllama/issues/778)), and the

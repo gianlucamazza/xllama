@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries for the next release are in [`changelog.d/`](changelog.d/README.md), one file per change.
 
+## [1.17.0]
+
+User-facing notes: [docs/releases/v1.17.0.md](docs/releases/v1.17.0.md).
+
+- **Build a local NPC conversation on Windows x64.** The GDK PC smoke and The Lantern Gate demo exercise interruptible dialogue with one resident session, scripted fallback and replay. The PC scene is separate from the Xbox app (#1294).
+- **Repeated context-shift checks read the full generation log.** The console driver accepts the timing and memory fields emitted after the speculative decoding counters and still rejects incomplete records (#725).
+
 ## [1.16.1]
 
 User-facing notes: [docs/releases/v1.16.1.md](docs/releases/v1.16.1.md).
