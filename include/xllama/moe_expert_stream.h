@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
@@ -67,6 +68,15 @@ class MoeExpertStream {
     // process ceiling being exceeded. Throws std::runtime_error naming the reason.
     static std::unique_ptr<MoeExpertStream> open(const std::string& gguf_path,
                                                  const MoeExpertStreamOptions& options);
+    // The trusted caller binds the offset reader to this same verified, immutable
+    // file. The stream retains both owners. Never use the stdio cursor concurrently.
+    // Destroy the context and model before releasing the stream.
+    static std::unique_ptr<MoeExpertStream> open_held(std::shared_ptr<FILE> file,
+                                                      std::shared_ptr<MoeExpertReader> reader,
+                                                      uint64_t bytes,
+                                                      const MoeExpertStreamOptions& options);
+    // Requires CPU, no mapping, lazy loading or extra buffers, and this stream's tensor overrides.
+    llama_model* load_held_model(llama_model_params params) const;
     ~MoeExpertStream();
     MoeExpertStream(const MoeExpertStream&) = delete;
     MoeExpertStream& operator=(const MoeExpertStream&) = delete;
@@ -93,6 +103,9 @@ class MoeExpertStream {
     struct Impl; // opaque; public only for the ggml provider callbacks
 
   private:
+    static std::unique_ptr<MoeExpertStream> open_impl(const std::string& gguf_path,
+                                                      const MoeExpertStreamOptions& options,
+                                                      std::unique_ptr<Impl> impl);
     explicit MoeExpertStream(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };

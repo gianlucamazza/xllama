@@ -4,6 +4,9 @@ on:
     paths:
       - ".github/workflows/moe-reader-proof.yml"
       - "bench/moe-streaming/windows-reader/**"
+      - "include/xllama/moe_expert_stream.h"
+      - "src/bridge/moe_expert_stream.cpp"
+      - "patches/moe/**"
   workflow_dispatch:
 
 permissions:
@@ -36,6 +39,11 @@ jobs:
       - run: cmake -S bench/moe-streaming/windows-reader -B build/reader-proof -A x64
       - run: cmake --build build/reader-proof --config Release
       - run: ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
+      - name: Prepare optional CPU provider for the app partition
+        shell: bash
+        run: |
+          bash scripts/apply-llama-patches.sh
+          bash scripts/apply-moe-patches.sh
       - name: Configure the application API partition with the xllama SDK
         run: >-
           cmake -S bench/moe-streaming/windows-reader -B build/reader-app
