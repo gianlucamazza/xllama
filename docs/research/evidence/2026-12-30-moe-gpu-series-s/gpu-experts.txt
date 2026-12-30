@@ -1,0 +1,7 @@
+PASS profile=gpu-experts
+ type=q4_K k=2048 rows=1792 lanes=1 dispatches=5 submissions=1 max_rel_l2=1.96421e-07 skipped_submissions=0
+ type=q4_K k=1792 rows=2048 lanes=6 dispatches=5 submissions=1 max_rel_l2=2.47406e-07 skipped_submissions=0
+ type=q6_K k=1792 rows=2048 lanes=6 dispatches=5 submissions=1 max_rel_l2=1.75317e-07 skipped_submissions=0
+ type=q4_K k=2048 rows=1536 lanes=1 dispatches=5 submissions=1 max_rel_l2=1.78972e-07 skipped_submissions=0
+ type=q4_K k=1536 rows=2048 lanes=6 dispatches=5 submissions=1 max_rel_l2=1.77639e-07 skipped_submissions=0
+ type=q6_K k=1536 rows=2048 lanes=6 dispatches=5 submissions=1 max_rel_l2=1.63471e-07 skipped_submissions=0
