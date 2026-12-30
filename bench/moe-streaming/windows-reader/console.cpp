@@ -102,8 +102,22 @@ bool gpu_case(ggml_backend_t backend, ggml_type type, int k, int rows, int lanes
         if (norm > 0)
             worst = std::max(worst, std::sqrt(err / norm));
     }
-    result << " dispatches=" << stats.dispatches << " max_rel_l2=" << worst << "\n";
-    return stats.dispatches == 5 && worst <= 1e-5;
+    result << " dispatches=" << stats.dispatches << " submissions=" << stats.submissions
+           << " max_rel_l2=" << worst;
+    if (stats.dispatches != 5 || stats.submissions != 1 || stats.flush_end != 1 ||
+        stats.flush_input || stats.flush_scratch || worst > 1e-5)
+        return false;
+    std::memset(ids->data, 0xff, ggml_nbytes(ids));
+    std::memset(y->data, 0xff, ggml_nbytes(y));
+    if (ggml_backend_graph_compute(backend, graph) != GGML_STATUS_SUCCESS ||
+        !xllama::ggml_d3d12_take_stats(&stats) || stats.submissions || stats.dispatches ||
+        stats.flush_end || stats.flush_input || stats.flush_scratch)
+        return false;
+    const auto* zeros = static_cast<const float*>(y->data);
+    if (!std::all_of(zeros, zeros + ggml_nelements(y), [](float v) { return v == 0; }))
+        return false;
+    result << " skipped_submissions=" << stats.submissions << "\n";
+    return true;
 }
 
 std::string gpu_probe() {

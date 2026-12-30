@@ -107,9 +107,11 @@ The probe generates four synthetic experts with seed 481. For each of the
 two LFM2.5 expert widths (1792 and 1536), it checks a Q4_K projection from
 2048 with a shared input and Q4_K and Q6_K projections back to 2048 with
 per-slot inputs. Routes are 3, 0, 2, 3, 1, -1. Require six completed cases,
-five D3D12 dispatches per case, finite outputs, an exactly zero skipped
+one end-of-graph submission with five D3D12 dispatches per case, finite outputs, an exactly zero skipped
 slot and maximum per-slot relative L2 error at most 1e-5 against native
-single-thread CPU `MUL_MAT_ID`. A failed submission fails the probe.
+single-thread CPU `MUL_MAT_ID`. Replay each shape with all IDs set to -1.
+Require zero outputs, dispatches, submissions and flush counters on replay.
+A failed submission fails the probe.
 
 Only canonical single-token tensors with resident D3D12 weights and
 host-readable IDs and activations qualify. The backend drains producers,

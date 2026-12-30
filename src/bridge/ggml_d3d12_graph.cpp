@@ -580,44 +580,47 @@ bool can_fuse_norm_mul(const ggml_cgraph* graph, int index, const ggml_tensor* n
         #ifdef XLLAMA_READER_PROBE
 // One synchronous submission per routed node. Keep the tensor descriptors
 // alive through submit_ops and let Transfer retain the underlying resources.
-bool submit_experts(Gpu& g, const ggml_tensor* y) {
-    std::vector<ExpertSlice> slices;
-    if (!resident_experts_supported(y) || !y->buffer || !y->src[1]->buffer || !y->src[2]->buffer ||
-        !expert_slices(y, 1, slices))
-        return false;
-    const auto* w = y->src[0];
-    const auto* x = y->src[1];
-    const int k = static_cast<int>(w->ne[0]);
-    const auto row = static_cast<uint32_t>(ggml_row_size(GGML_TYPE_Q8_K, k));
-    const size_t stride = (row + 255u) & ~255u;
-    if (!ensure_xq(g, stride * slices.size()))
-        return false;
-    std::vector<ggml_tensor> weights(slices.size(), *w), outputs(slices.size(), *y),
-        inputs(slices.size(), *x);
-    std::vector<Op> ops;
-    for (size_t i = 0; i < slices.size(); ++i) {
-        const auto& s = slices[i];
-        auto& dst = outputs[i];
-        dst.data = static_cast<uint8_t*>(y->data) + s.output;
-        if (s.skip) {
-            std::memset(dst.data, 0, y->nb[1]);
-            continue;
+struct ExpertBatch {
+    std::vector<ggml_tensor> weights, outputs, inputs;
+    bool stage(Gpu& g, const ggml_tensor* y, std::vector<Op>& ops) {
+        std::vector<ExpertSlice> slices;
+        if (!resident_experts_supported(y) || !y->buffer || !y->src[1]->buffer ||
+            !y->src[2]->buffer || !expert_slices(y, 1, slices))
+            return false;
+        const auto* w = y->src[0];
+        const auto* x = y->src[1];
+        const int k = static_cast<int>(w->ne[0]);
+        const auto row = static_cast<uint32_t>(ggml_row_size(GGML_TYPE_Q8_K, k));
+        const size_t stride = (row + 255u) & ~255u;
+        if (!ensure_xq(g, stride * slices.size()))
+            return false;
+        weights.assign(slices.size(), *w);
+        outputs.assign(slices.size(), *y);
+        inputs.assign(slices.size(), *x);
+        for (size_t i = 0; i < slices.size(); ++i) {
+            const auto& s = slices[i];
+            auto& dst = outputs[i];
+            dst.data = static_cast<uint8_t*>(y->data) + s.output;
+            if (s.skip) {
+                std::memset(dst.data, 0, y->nb[1]);
+                continue;
+            }
+            auto& a = weights[i];
+            auto& b = inputs[i];
+            a.data = static_cast<uint8_t*>(w->data) + s.weight;
+            b.data = static_cast<uint8_t*>(x->data) + s.input;
+            a.ne[2] = b.ne[1] = dst.ne[1] = 1;
+            dst.op = GGML_OP_MUL_MAT;
+            dst.src[0] = &a;
+            dst.src[1] = &b;
+            dst.src[2] = nullptr;
+            d3d12_quantize_activations(w->type, static_cast<const float*>(b.data), k, k, 1,
+                                       g.scratch.xq_ptr + i * stride);
+            ops.push_back({&dst, i * stride, row, true});
         }
-        auto& a = weights[i];
-        auto& b = inputs[i];
-        a.data = static_cast<uint8_t*>(w->data) + s.weight;
-        b.data = static_cast<uint8_t*>(x->data) + s.input;
-        a.ne[2] = b.ne[1] = dst.ne[1] = 1;
-        dst.op = GGML_OP_MUL_MAT;
-        dst.src[0] = &a;
-        dst.src[1] = &b;
-        dst.src[2] = nullptr;
-        d3d12_quantize_activations(w->type, static_cast<const float*>(b.data), k, k, 1,
-                                   g.scratch.xq_ptr + i * stride);
-        ops.push_back({&dst, i * stride, row, true});
+        return true;
     }
-    return ops.empty() || submit_ops(g, ops);
-}
+};
         #endif
 
 ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
@@ -743,13 +746,24 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         used = 0;
         return ok;
     };
+        #ifdef XLLAMA_READER_PROBE
+    ExpertBatch experts;
+    const auto initial_inputs = g.stats.phase.flush_input;
+        #endif
     for (Op candidate : mm) {
         const auto* node = candidate.node;
         #ifdef XLLAMA_READER_PROBE
         if (node->op == GGML_OP_MUL_MAT_ID) {
-            if (!flush(Flush::Input) || !submit_experts(g, node))
+            if (!flush(Flush::Input) || !experts.stage(g, node, ops))
                 return GGML_STATUS_FAILED;
             continue;
+        }
+        // Drain expert scratch before staging an ordinary op. A terminal
+        // expert batch instead reaches the normal end-of-graph flush.
+        if (!experts.outputs.empty()) {
+            if (!flush(Flush::Input))
+                return GGML_STATUS_FAILED;
+            experts.outputs.clear();
         }
         #endif
         if (node->op == GGML_OP_ROPE) {
@@ -978,6 +992,14 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         ops.push_back({node, q->off, q->row, true});
         done.note_write(node);
     }
+        #ifdef XLLAMA_READER_PROBE
+    // A final all-skipped route may have drained the last real producer.
+    // That submission ended the graph, even though no expert needed it.
+    if (ops.empty() && !experts.outputs.empty() && g.stats.phase.flush_input > initial_inputs) {
+        --g.stats.phase.flush_input;
+        ++g.stats.phase.flush_end;
+    }
+        #endif
     if (!flush(Flush::End))
         return GGML_STATUS_FAILED;
     const double call_ms =
