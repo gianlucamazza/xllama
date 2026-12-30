@@ -22,13 +22,13 @@ a gamepad UI and an opt-in LAN integration surface. The
    [1.13](docs/releases/v1.13.0.md), [1.14](docs/releases/v1.14.0.md),
    [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md), [1.16.1](docs/releases/v1.16.1.md) and [1.17](docs/releases/v1.17.0.md). Keep the
    reproducibility, runtime and client validation work in
-   [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   the speech-to-text console gates
+   [#395](https://github.com/gianlucamazza/xllama/issues/395). The
+   [repeated context-shift measurements](bench/results/2026-12-30-hybrid-shifts-series-s/README.md)
+   for [#725](https://github.com/gianlucamazza/xllama/issues/725) are complete.
+   Open follow-ups include the speech-to-text console gates
    ([#1140](https://github.com/gianlucamazza/xllama/issues/1140)–[#1143](https://github.com/gianlucamazza/xllama/issues/1143))
    and dictation's muted-headset message
-   ([#1139](https://github.com/gianlucamazza/xllama/issues/1139)), repeated
-   hybrid shifts in one conversation
-   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), the D3D12
+   ([#1139](https://github.com/gianlucamazza/xllama/issues/1139)), the D3D12
    segment ([#753](https://github.com/gianlucamazza/xllama/issues/753)) and
    four-column prefill campaign
    ([#778](https://github.com/gianlucamazza/xllama/issues/778)), and the
