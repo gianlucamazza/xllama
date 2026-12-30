@@ -553,14 +553,18 @@ TEST_CASE("moe expert stream: the held source survives replacement of the origin
     write_fixture(path, "lfm2moe", kMixed);
     const auto expected = resident_rows(path, 1);
     const auto bytes = std::filesystem::file_size(path);
-    using File = std::shared_ptr<FILE>;
-    File file(std::fopen(path.c_str(), "rb"), std::fclose);
-    REQUIRE(file != nullptr);
+    const auto open_file = [&](const char* mode) {
+        FILE* raw = std::fopen(path.c_str(), mode);
+        if (!raw)
+            throw std::runtime_error("cannot open held test fixture");
+        return std::shared_ptr<FILE>(raw, std::fclose);
+    };
+    auto file = open_file("rb");
     auto reader = std::make_shared<BorrowedReader>(file.get());
-    std::filesystem::remove(path);
+    REQUIRE(std::filesystem::remove(path));
+    CHECK_THROWS_AS(open_file("rb"), std::runtime_error);
     {
-        File replacement(std::fopen(path.c_str(), "wb"), std::fclose);
-        REQUIRE(replacement != nullptr);
+        auto replacement = open_file("wb");
         REQUIRE(std::fputs("different file", replacement.get()) >= 0);
     }
 
