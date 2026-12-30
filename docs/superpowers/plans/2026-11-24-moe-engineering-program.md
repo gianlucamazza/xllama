@@ -195,6 +195,8 @@ Do not conflate the Q3_K dense kernel with Q3_K expert execution. A new dense qu
 
 **M2.4 status (2026-12-28).** Passed on the host: the full LFM2.5-24B-A2B Q4_K_M checkpoint at 2 and 512 slots, 48 of 48 pairs with zero difference, against its own declaration, frozen from a resident export and committed before the streamed runs ([evidence](../../research/evidence/2026-12-28-moe-24b-host-parity/README.md)). It is independent of the 8B result and says nothing about the console or the GPU.
 
+**M2.3 and M2.4 follow-up (2026-12-30).** Both full checkpoints also passed the [four-worker campaign](../../research/evidence/2026-12-30-moe-four-worker-parity/README.md) at both cache sizes. Session memory admission and Xbox validation remain in M2.5.
+
 On November 27 the contributor accepted the maintainer handoff for M2.1. The portable candidate follows the clean-room boundary and uses the upstream contract and harness as its specification. It merged as [#668](https://github.com/gianlucamazza/xllama/pull/668) (`934ddcee`) on 27 November, which opens M2.2 under #480. #479 stays open for its acceptance record. Current component evidence and remaining gates live in the [readiness report](../../research/moe-upstream-readiness.md#maintainer-handoff-and-component-gates-2026-11-27).
 
 Maintain #479–#481's existing PR sequence. M2.4 is a separate evidence target: the current owner gate determines whether it blocks a given checkpoint's acceptance; never declare the 24B checkpoint numerically qualified from 8B results. No duplicate extraction while the contributor is preparing a candidate. If ownership is stalled, agree a maintainer handoff before starting an alternative implementation.

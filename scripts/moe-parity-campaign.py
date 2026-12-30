@@ -5,8 +5,8 @@
 
 declare  writes a declaration for a new llama.cpp pin from a fresh resident export.
          The token IDs, prompts, thresholds and execution settings are copied from
-         the earlier declaration, and a changed ID is an error: a new pin gets new
-         reference rows, never new questions.
+         the earlier declaration except for an explicit --threads override. A changed
+         token ID is an error.
 freeze   binds an initial, unbound preparation to a checked resident export.
          It cannot replace a declaration or use a previously bound preparation.
 seal     writes the sidecars, the build receipt and the campaign receipt that
@@ -119,6 +119,14 @@ def check_model_file(recorded, checkpoint, what):
         raise SystemExit(f"{what} was made from another model file")
 
 
+def check_threads(record, declaration, what):
+    expected = declaration["execution"]["threads"]
+    actual = record.get("threads")
+    if type(expected) is not int or expected not in (1, 4) or type(actual) is not int or actual != expected:
+        raise SystemExit(f"{what}: threads {actual!r} do not match the declared profile {expected!r}")
+    return actual
+
+
 def check_export_inputs(resident, declaration):
     """Compare what moe-resident-reference recorded about its inputs with the declaration."""
     path = resident / "inputs.json"
@@ -127,6 +135,7 @@ def check_export_inputs(resident, declaration):
                          "capture it again with the tools of this tree")
     inputs = read_json(path)
     check_model_file(inputs.get("model"), declaration["checkpoint"], "the resident export")
+    check_threads(inputs, declaration, "resident")
     prompts = inputs.get("prompts", {})
     for case in declaration["cases"]:
         if prompts.get(case["id"]) != case["prompt_sha256"]:
@@ -135,6 +144,8 @@ def check_export_inputs(resident, declaration):
 
 def declare(args):
     declaration = copy.deepcopy(read_json(args.declaration))
+    if args.threads is not None:
+        declaration["execution"]["threads"] = args.threads
     check_export_inputs(args.resident, declaration)
     commit = llama_commit()
     declaration["source"] = {
@@ -313,6 +324,7 @@ def seal(args):
             raise SystemExit(f"{capture} is not the {slots}-slot capture")
         check_model_file(stream.get("model"), declaration["checkpoint"],
                          f"the {slots}-slot capture")
+        threads = check_threads(stream, declaration, f"{slots}-slot capture")
     settings = build_settings(args.build)
     args.output.mkdir(parents=True, exist_ok=True)
     build_receipt = {
@@ -353,8 +365,7 @@ def seal(args):
         "cpu_kernel_review": args.kernel_review,
         "cpu_settings": {
             **settings,
-            # Constants of resident-reference.cpp and streamed-capture.cpp.
-            "threads": 1, "context": 512, "n_batch": 512, "n_ubatch": 512,
+            "threads": threads, "context": 512, "n_batch": 512, "n_ubatch": 512,
             "repacking": False, "flash_attention": False,
         },
         "streamed_build_sha256": {"2": build_hash, "512": build_hash},
@@ -368,6 +379,7 @@ def commit_id(value):
     compiled = ["src", "include", "patches", "bench/moe-streaming/resident-reference.cpp",
                 "bench/moe-streaming/streamed-capture.cpp", "CMakeLists.txt", "CMakePresets.json",
                 "tests/CMakeLists.txt"]
+    compiled.extend(["bench/moe-streaming/capture-threads.h", "bench/moe-streaming/file-identity.h"])
     if git("diff", "--name-only", commit, "--", *compiled):
         raise SystemExit(f"the working tree's sources differ from {commit}")
     return commit
@@ -386,6 +398,8 @@ def main():
         command.add_argument("--candidate", type=commit_id, default="HEAD",
                              help="the commit both arms were built from")
         command.add_argument("--output", type=Path, required=True)
+        if name == "declare":
+            command.add_argument("--threads", type=int, choices=(1, 4))
         if name in ("freeze", "seal"):
             command.add_argument("--checkpoint", type=Path, required=True)
         if name == "seal":

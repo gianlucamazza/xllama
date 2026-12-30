@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "capture-threads.h"
 #include "chat.h"
 #include "common.h"
 #include "file-identity.h"
@@ -65,7 +66,7 @@ const float* decode(llama_context* ctx, llama_token* ids, int count, int vocab_s
 
 // Returns the SHA-256 of the prompt bytes it fed to the template.
 std::string run_case(llama_model* model, const common_chat_templates* templates,
-                     const fs::path& prompt, const fs::path& output) {
+                     const fs::path& prompt, const fs::path& output, int threads) {
     std::ifstream input(prompt, std::ios::binary);
     if (!input)
         throw std::runtime_error("cannot open prompt: " + prompt.string());
@@ -88,14 +89,15 @@ std::string run_case(llama_model* model, const common_chat_templates* templates,
     params.n_ctx = kContext;
     params.n_batch = kContext;
     params.n_ubatch = kContext;
-    params.n_threads = 1;
-    params.n_threads_batch = 1;
+    params.n_threads = threads;
+    params.n_threads_batch = threads;
     params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     params.offload_kqv = false;
     xllama::LlamaContextPtr ctx(llama_init_from_model(model, params));
     if (!ctx)
         throw std::runtime_error("cannot create resident context");
 
+    moe_parity::check_threads(ctx.get(), threads);
     fs::create_directory(output);
     const int vocab_size = llama_vocab_n_tokens(vocab);
     const auto row_bytes = static_cast<std::streamsize>(vocab_size) * sizeof(float);
@@ -148,6 +150,7 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("prompt name needs letters, digits, '-', '_' or '.': " +
                                          std::string(argv[i]));
         }
+        const int threads = moe_parity::capture_threads();
         const char* disable_fusion = std::getenv("GGML_CPU_DISABLE_FUSION");
         if (!disable_fusion || std::string_view(disable_fusion) != "1")
             throw std::runtime_error("set GGML_CPU_DISABLE_FUSION=1 before launching");
@@ -155,7 +158,8 @@ int main(int argc, char** argv) {
         // declaration: the model file and, below, each prompt file.
         const auto model_file = moe_parity::file_identity(argv[1]);
         std::ostringstream inputs;
-        inputs << "{\n  \"model\": {\"bytes\": " << model_file.bytes << ", \"sha256\": \""
+        inputs << "{\n  \"threads\": " << threads
+               << ",\n  \"model\": {\"bytes\": " << model_file.bytes << ", \"sha256\": \""
                << model_file.sha256 << "\"},\n  \"prompts\": {";
         ggml_backend_load_all();
         auto params = llama_model_default_params();
@@ -183,7 +187,7 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("duplicate prompt stem: " + prompt.stem().string());
             const std::string stem = prompt.stem().string();
             const std::string prompt_sha256 =
-                run_case(model.get(), templates.get(), prompt, case_output);
+                run_case(model.get(), templates.get(), prompt, case_output, threads);
             inputs << (i > 3 ? "," : "") << "\n    \"" << stem << "\": \"" << prompt_sha256 << '"';
         }
         inputs << "\n  }\n}\n";

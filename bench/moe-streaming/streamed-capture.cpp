@@ -6,6 +6,7 @@
 // full vocabulary rows. Nothing is sampled, so a divergence cannot change what
 // is fed. scripts/moe-parity-campaign.py turns the output into verifier input.
 
+#include "capture-threads.h"
 #include "file-identity.h"
 #include "ggml-backend.h"
 #include "xllama/llama_batch.h"
@@ -51,7 +52,7 @@ json counters(const xllama::MoeCacheCounters& c) {
 }
 
 void run_case(llama_model* model, const xllama::MoeExpertStream& stream, const fs::path& input,
-              const fs::path& output) {
+              const fs::path& output, int threads) {
     std::ifstream file(input / "tokens.json");
     const json declared = json::parse(file);
     auto prompt = declared.at("prompt_token_ids").get<TokenIds>();
@@ -65,14 +66,15 @@ void run_case(llama_model* model, const xllama::MoeExpertStream& stream, const f
     params.n_ctx = kContext;
     params.n_batch = kContext;
     params.n_ubatch = kContext;
-    params.n_threads = 1;
-    params.n_threads_batch = 1;
+    params.n_threads = threads;
+    params.n_threads_batch = threads;
     params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     params.offload_kqv = false;
     xllama::LlamaContextPtr ctx(llama_init_from_model(model, params));
     if (!ctx)
         throw std::runtime_error("cannot create the streamed context");
 
+    moe_parity::check_threads(ctx.get(), threads);
     fs::create_directory(output);
     const auto before = stream.counters();
     const auto feed = [&](llama_token* ids, int count, int step) {
@@ -126,6 +128,7 @@ int main(int argc, char** argv) {
         const fs::path output = argv[3];
         if (fs::exists(output))
             throw std::runtime_error("output directory already exists");
+        const int threads = moe_parity::capture_threads();
         const char* disable_fusion = std::getenv("GGML_CPU_DISABLE_FUSION");
         if (!disable_fusion || std::string_view(disable_fusion) != "1")
             throw std::runtime_error("set GGML_CPU_DISABLE_FUSION=1 before launching");
@@ -158,10 +161,11 @@ int main(int argc, char** argv) {
 
         fs::create_directories(output);
         for (const auto& input : cases)
-            run_case(model.get(), *stream, input, output / input.filename());
+            run_case(model.get(), *stream, input, output / input.filename(), threads);
         const auto& plan = stream->plan();
         const std::string summary =
-            json{{"cache_slots", options.slots},
+            json{{"threads", threads},
+                 {"cache_slots", options.slots},
                  {"arch", plan.arch},
                  {"routed_tensors", plan.routed_tensors},
                  {"routed_bytes", plan.routed_bytes},

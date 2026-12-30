@@ -75,7 +75,7 @@ class CampaignTests(unittest.TestCase):
                         "continuation_token_ids": CONTINUATION})
             if arm != "resident":
                 campaign.write_json(self.root / arm / "stream.json", {
-                    "cache_slots": int(arm), "model": dict(self.model)})
+                    "cache_slots": int(arm), "model": dict(self.model), "threads": 1})
         (self.resident / "chat-template.jinja").write_bytes(TEMPLATE)
         self.write_inputs()
 
@@ -100,13 +100,13 @@ class CampaignTests(unittest.TestCase):
 
     def write_inputs(self, **changes):
         campaign.write_json(self.resident / "inputs.json", {
-            "model": dict(self.model),
+            "model": dict(self.model), "threads": 1,
             "prompts": {case: digest(case.encode()) for case in CASES}, **changes})
 
-    def declare(self):
+    def declare(self, threads=1):
         campaign.declare(argparse.Namespace(
             declaration=self.earlier, resident=self.resident, build=self.build,
-            candidate=CANDIDATE, output=self.declaration))
+            candidate=CANDIDATE, output=self.declaration, threads=threads))
 
     def seal(self):
         with mock.patch("builtins.print"):
@@ -130,6 +130,26 @@ class CampaignTests(unittest.TestCase):
         code, report = self.verify()
         self.assertEqual(code, 0, report)
         self.assertEqual((report["resident_rows"], len(report["pairs"])), (24, 48))
+
+    def test_four_workers_must_match_both_captures_and_resident(self):
+        self.write_inputs(threads=4)
+        with self.assertRaisesRegex(SystemExit, "threads"):
+            self.declare()
+        self.declare(threads=4)
+        for arm in ("2", "512"):
+            with self.assertRaisesRegex(SystemExit, "threads"):
+                self.seal()
+            path = self.root / arm / "stream.json"
+            campaign.write_json(path, {**campaign.read_json(path), "threads": 4})
+        self.seal()
+        self.assertEqual(campaign.read_json(self.root / "sealed/receipt.json")["cpu_settings"]["threads"], 4)
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_missing_and_invalid_thread_records_fail_closed(self):
+        for value in (None, True, 1.0, "1", 0):
+            self.write_inputs(threads=value)
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "threads"):
+                self.declare()
 
     def test_a_divergent_row_is_a_numerical_failure(self):
         self.declare()
