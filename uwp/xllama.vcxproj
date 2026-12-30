@@ -491,6 +491,18 @@
     <ClCompile Include="op-repro.cpp" />
   </ItemGroup>
 
+  <!-- Only the dedicated Developer Mode reader-probe workflow supplies these sources. -->
+  <ItemDefinitionGroup Condition="'$(XllamaReaderProbe)' == 'true' and '$(XllamaStoreSku)' != 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>XLLAMA_READER_PROBE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\build\reader-candidate\include;$(ProjectDir)..\build\reader-candidate\src\bridge;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(XllamaReaderProbe)' == 'true' and '$(XllamaStoreSku)' != 'true'">
+    <ClCompile Include="..\bench\moe-streaming\windows-reader\console.cpp" />
+    <ClCompile Include="..\build\reader-candidate\src\bridge\uwp\windows_held_reader.cpp" />
+  </ItemGroup>
+
   <!-- xllama UWP app -->
   <ItemGroup>
     <ClCompile Include="App.cpp" />

@@ -40,3 +40,30 @@ ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
 cmake -S bench/moe-streaming/windows-reader -B build/reader-app -G "Visual Studio 17 2022" -A "x64,version=10.0.22621.0" "-DCMAKE_SYSTEM_NAME=WindowsStore" "-DCMAKE_SYSTEM_VERSION=10.0"
 cmake --build build/reader-app --target reader-app --config Release
 ```
+
+## Console
+
+Only the manual `build-uwp.yml` dispatch with `reader_probe=true` builds
+`xllama-appx-reader-probe`. Use the unified Developer Mode package for an
+in-place test. Ordinary builds and the Store SKU omit the adapter and flag.
+The candidate revision is the same as the desktop test. The app never
+accepts a path or digest from the flag.
+
+1. With the app stopped, record the installed package and preserve LocalState.
+   Check that the normal catalogue GGUF is present for `lfm25-350m`, or stage
+   exactly one corresponding full checkpoint from the four-thread declarations
+   in `LocalState/reader-probe/`. Use the original filename.
+2. Remove only stale test receipts. Write exactly `350m`, `8b` or `24b` in
+   `LocalState/moe-reader.flag` and launch. The headless path consumes the
+   flag first. Check for a fresh `moe-reader.txt.done`, the matching profile
+   in `moe-reader.txt`, the headless exit line and process termination.
+3. The probe verifies the whole file, compares offset reads with the held
+   synchronous handle, stops before a read, drains, renews and checks the
+   last block. It then releases the owners and verifies the file again on
+   reopen. Timings are nanoseconds. The workspace sample is not a peak.
+4. Save the receipt with the exact MSIX identity. Clean up only the probe's
+   own files and restore the ordinary unified package with a newer revision.
+
+The three reads check file access, including large offsets on the full
+checkpoints. They do not execute the expert kernels, simulate pending disk
+cancellation or establish a session memory budget.

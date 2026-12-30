@@ -41,6 +41,9 @@
 // Defined in the headless section below; also used by the in-process
 // diffusion experiment in App::OnLaunched.
 static std::wstring flag_path_if_present(const wchar_t* name);
+        #ifdef XLLAMA_READER_PROBE
+void run_held_reader_probe(const std::string& profile) noexcept;
+        #endif
 // The operator-declared hardware a probe flag holds (#1022), read before the
 // flag is consumed. An unreadable or invalid flag gives "": the rows then say
 // xbox-unknown (declared_benchmark_host).
@@ -547,10 +550,18 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         winrt::check_hresult(RoInitialize(RO_INIT_MULTITHREADED));
         winrt::init_apartment(); // CoInitializeEx MTA; pairs with RoInitialize
     #ifndef XLLAMA_STORE_SKU
-        // Headless operator modes (Device Portal flags). Omitted from the Store
-        // SKU — retail builds always take the interactive XAML path.
-        // Consume the flag BEFORE the run:
-        // a later start without the flag goes back to interactive.
+        #ifdef XLLAMA_READER_PROBE
+        const auto reader_flag = flag_path_if_present(L"moe-reader.flag");
+        if (!reader_flag.empty()) {
+            const auto profile = ::xllama::read_local_text("moe-reader.flag");
+            if (_wremove(reader_flag.c_str()) != 0)
+                return 1;
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [profile] { run_held_reader_probe(profile); }, "moe-reader"));
+            return 0;
+        }
+        #endif
+        // Consume each headless flag before the run so the next start is interactive.
         std::wstring diffuse_flag = flag_path_if_present(L"diffuse.flag");
         if (!diffuse_flag.empty()) {
             _wremove(diffuse_flag.c_str());
