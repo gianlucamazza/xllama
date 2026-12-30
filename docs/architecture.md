@@ -1460,6 +1460,7 @@ flags are supported:
 | `diffuse.flag`         | `run_diffuse`                         | SD-Turbo diffusion pipeline (headless)                                                                   |
 | `diffuse-inproc.flag`  | `run_diffuse` in-process              | Diffusion on background MTA thread inside XAML process                                                   |
 | `membw.flag`           | `run_membw`                           | CPU STREAM bandwidth probe                                                                               |
+| `moe-reader.flag`      | `run_held_reader_probe`               | [Isolated Reader probe](../bench/moe-streaming/windows-reader/README.md#console) only                    |
 | `diskbw.flag`          | `run_diskbw`                          | NVMe sequential + random read probe                                                                      |
 | `gpubw.flag`           | `run_gpubw`                           | GPU STREAM probe (D3D12 compute shader)                                                                  |
 | `gpugemv.flag`         | `run_gpugemv`                         | Q4_K GEMV density probe (D3D12 compute shader)                                                           |

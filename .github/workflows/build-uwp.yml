@@ -9,6 +9,10 @@ on:
   # Artifact: xllama-appx-store. SSOT: docs/release-readiness.md
   workflow_dispatch:
     inputs:
+      reader_probe:
+        description: "Isolated Developer Mode held-reader test (no shipping artifact)"
+        type: boolean
+        default: false
       store_sku:
         description: "Also build Store SKU (XLLAMA_STORE_SKU, artifact xllama-appx-store)"
         type: boolean
@@ -34,7 +38,7 @@ concurrency:
 jobs:
   build:
     # A GenAI lane dispatch builds only the lane package (genai-lane below).
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.genai_lane) }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.genai_lane || inputs.reader_probe)) }}
     # Pin to windows-2022: has VS2022 (v143) + UWP workload pre-installed.
     # windows-latest is transitioning to windows-2025-vs2026 which lacks UWP.
     runs-on: windows-2022
@@ -87,6 +91,38 @@ jobs:
           patched: ${{ matrix.patched }}
           store_sku: "false"
           artifact: ${{ matrix.artifact }}
+          build_revision: ${{ github.run_number }}
+
+  reader-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.reader_probe && !inputs.genai_lane && !inputs.store_sku
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/checkout@v7
+        with:
+          repository: vetax-by/xllama
+          ref: 4e7e71ba970cb810f0d9f3ba54c57a5515e184f5
+          path: build/reader-candidate
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /include/xllama/staged_reader_core.h
+            /src/bridge/uwp/windows_held_reader.h
+            /src/bridge/uwp/windows_held_reader.cpp
+      - run: python bench/moe-streaming/windows-reader/pins.py
+      - uses: ./.github/actions/build-uwp-package
+        env:
+          XllamaReaderProbe: "true"
+        with:
+          variant: unified
+          patched: "true"
+          store_sku: "false"
+          artifact: xllama-appx-reader-probe
           build_revision: ${{ github.run_number }}
 
   genai-lane:
@@ -152,7 +188,7 @@ jobs:
   # no injection, no MSIX. Skips documentation-only pull requests like the
   # other UWP jobs.
   store-compile:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.genai_lane) }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.genai_lane || inputs.reader_probe)) }}
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
