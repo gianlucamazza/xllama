@@ -49,6 +49,13 @@ class RepeatedShifts(unittest.TestCase):
         self.assertEqual((rows[0]["kept_tokens"], rows[0]["new_tokens"],
                           rows[0]["restored_tokens"], rows[0]["prefill_ms"]), (1006, 84, 13, 3091.1))
 
+    def test_native_timing_and_memory_fields_preserve_shift_accounting(self):
+        full = GEN + " ttft=3091.2ms decode=143.0ms peak_ws_mb=394 n_ctx=2048"
+        text = "\n".join((send(1, [full]), send(2, [SHIFT, full]), send(3, [GEN])))
+        self.assertEqual(driver.measure(text, PLAN)[0]["new_tokens"], 84)
+        with self.assertRaises(ValueError):
+            driver.measure(text.replace("n_ctx=2048", "n_ctx="), PLAN)
+
     def test_missing_duplicate_unordered_or_inconsistent_observations_fail(self):
         for lines in ([SHIFT], [SHIFT, GEN, GEN], [GEN, SHIFT], [SHIFT, SHIFT, GEN],
                       [SHIFT.replace("evicted 498", "evicted 2048"), GEN],
