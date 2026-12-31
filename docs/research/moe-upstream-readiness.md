@@ -171,8 +171,11 @@ greedy IDs and live app usage in a fresh process for each configuration.
 The [Series S two-turn receipts](evidence/2026-12-31-moe-turns-series-s/README.md)
 cover active slot reservation, Stop during a staged read attempt and reuse
 after drain. Both models completed both turns at both cache sizes. No native
-abort was observed. Trace the 8B second-turn length difference against Linux
-before drawing conclusions about cross-platform token parity.
+abort was observed. The [8B trace and replay](evidence/2026-12-31-moe-prefix-series-s/README.md)
+found the first different greedy choice at turn 2, step 90. The Xbox logits
+were identical across cache sizes with and without the intervening Stop.
+Linux logits already differed on the first row. Compare intermediate
+activations and expert routing before attributing the difference to a kernel.
 
 **P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
