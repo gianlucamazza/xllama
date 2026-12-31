@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Compare the manual 8B decode traces. Requires NumPy."""
 
+import argparse
 import csv
 import math
 from pathlib import Path
@@ -24,7 +25,7 @@ def records(path):
             yield (name, op, kind, shape), data
 
 
-def compare(host, console):
+def compare(host, console, steps=10):
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["step", "index", "name", "op", "elements", "bitwise_different_elements",
                      "max_abs", "linux_top4", "xbox_top4"])
@@ -49,15 +50,20 @@ def compare(host, console):
             delta = np.max(np.abs(a.astype(np.float64) - b)) if kind == "f32" else ""
             writer.writerow([outputs + 1, index, name, op, a.size, changed, delta, *top])
         if name == "result_output":
-            if (index, routers) != ((1, 0) if outputs < 8 else (740, 22)):
+            if (index, routers) != ((1, 0) if outputs < steps - 2 else (740, 22)):
                 raise ValueError((index, routers))
             if kind != "f32" or a.size != 128000:
                 raise ValueError(key)
             outputs += 1
             index = routers = 0
-    if outputs != 10 or index:
+    if outputs != steps or index:
         raise ValueError((outputs, index))
 
 
 if __name__ == "__main__":
-    compare(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host")
+    parser.add_argument("console")
+    parser.add_argument("--steps", type=int, choices=(10, 58), default=10)
+    args = parser.parse_args()
+    compare(args.host, args.console, args.steps)
