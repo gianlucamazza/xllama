@@ -215,7 +215,13 @@ Use the same manual package and 8B file. Run one profile per launch.
   open. The receipt includes milliseconds from injection through slot
   release and a sample of app memory after teardown.
 
-The recovery profile exercises the CPU abort callback and full retirement
+- `recover-decode-8b` runs the same sequence but arms each injection after
+  prefill has produced the expected first greedy ID. The next one-token
+  graph must issue more expert requests before the abort. Compare
+  `prefill_requests` with `requests` for both injected turns. The retry
+  remains the original uninterrupted smoke.
+
+Both recovery profiles exercise the CPU abort callback and full retirement
 with deterministic faults. A user pressing Stop during pending I/O, an
 actual OS low-memory event and interactive idle ownership remain separate
 checks. A successful retry always uses a new graph and verified file.

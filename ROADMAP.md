@@ -148,7 +148,9 @@ reproduced the Series S expert selections on prefill and both greedy sequences.
 The [8B decode probe](docs/research/evidence/2026-12-31-moe-decode-series-s/README.md)
 isolated a router rounding difference and verified a fresh open after
 two injected graph aborts. Full decode parity remains open.
-Interactive cancellation, idle ownership and pressure recovery remain open in #481. The [resident GPU operator](docs/research/evidence/2026-12-30-moe-gpu-series-s/README.md) passed its isolated checks. Streamed GPU acceptance is separate. Catalogue admission keeps
+Windows covered last-owner drain and host tests cover
+[idle handoff](docs/adr/0020-streamed-session-ownership.md#implemented-subset).
+Interactive cancellation, worker shutdown and pressure recovery remain open in #481. The [resident GPU operator](docs/research/evidence/2026-12-30-moe-gpu-series-s/README.md) passed its isolated checks. Streamed GPU acceptance is separate. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
 is proposed research. Candidate architectures for the streamed CPU research path are
