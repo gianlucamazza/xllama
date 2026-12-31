@@ -5,6 +5,7 @@ on:
       - ".github/workflows/moe-reader-proof.yml"
       - "bench/moe-streaming/windows-reader/**"
       - "include/xllama/moe_expert_stream.h"
+      - "include/xllama/moe_stream_memory.h"
       - "src/bridge/moe_expert_stream.cpp"
       - "patches/moe/**"
   workflow_dispatch:

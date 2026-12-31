@@ -161,19 +161,27 @@ constexpr uint64_t mib = 1024ULL * 1024ULL;
 constexpr uint64_t budget = 3584 * mib;
 constexpr uint64_t reserve = 256 * mib;
 
+using xllama::MoeLoadStage;
+
 struct Pressure {
+    const xllama::MoeStreamMemory& memory;
     Clock::time_point deadline;
     uint64_t peak = 0;
 
-    bool stop(bool simulate_low_headroom = false) noexcept {
+    bool stop(MoeLoadStage stage = MoeLoadStage::Running, bool* inject = nullptr) noexcept {
         try {
             using Memory = winrt::Windows::System::MemoryManager;
             const auto used = Memory::AppMemoryUsage();
-            auto limit = std::min<uint64_t>(budget, Memory::AppMemoryUsageLimit());
-            if (simulate_low_headroom)
-                limit = std::min<uint64_t>(limit, used + reserve - 1);
+            const auto limit = Memory::AppMemoryUsageLimit();
             peak = std::max<uint64_t>(peak, used);
-            return !used || used >= limit || limit - used < reserve || Clock::now() >= deadline;
+            if (!memory.fits_remaining(stage, used, limit) || Clock::now() >= deadline)
+                return true;
+            if (!inject)
+                return false;
+            // Only a valid, admitted sample can witness synthetic pressure.
+            // Admission above proves reserve > 0 and used + reserve fits.
+            *inject = !memory.fits_remaining(stage, used, used + memory.reserve - 1);
+            return *inject;
         } catch (...) {
             return true;
         }
@@ -278,29 +286,34 @@ struct GraphAbort {
 
     static bool poll(void* data) noexcept {
         auto& self = *static_cast<GraphAbort*>(data);
+        if (!self.armed || ++self.polls != 350)
+            return self.pressure.stop();
+        self.requested = Clock::now();
+        if (self.mode == CpuMode::LowMemory)
+            return self.pressure.stop(MoeLoadStage::Running, &self.injected);
         if (self.pressure.stop())
             return true;
-        if (!self.armed || ++self.polls < 350)
-            return false;
-        self.requested = Clock::now();
         if (self.mode == CpuMode::Stop) {
             self.control.request_stop(1);
             self.injected = true;
-        } else if (self.mode == CpuMode::LowMemory) {
-            self.injected = self.pressure.stop(true);
         }
         return self.injected;
     }
 };
 
 std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std::string& profile,
-                      const xllama::StreamedJob& job, Clock::time_point* requested = nullptr) {
+                      const xllama::StreamedJob& job, Clock::time_point* requested = nullptr,
+                      bool abort_decode = false) {
     using Memory = winrt::Windows::System::MemoryManager;
     const bool layers = mode == CpuMode::Layers || mode == CpuMode::Decode;
     const bool aborting = mode == CpuMode::Stop || mode == CpuMode::LowMemory;
     const bool turns = mode != CpuMode::Smoke && !layers && !aborting;
     const bool trace = mode == CpuMode::Trace || mode == CpuMode::Control;
-    Pressure pressure{Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
+    xllama::MoeExpertStreamOptions options;
+    auto& m = options.memory.emplace();
+    m.process_budget = budget;
+    m.reserve = reserve;
+    Pressure pressure{m, Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
     require(job.current() && !pressure.stop() && !input.prompt.empty() &&
                 input.expected_ids.size() == 3,
             "CPU admission");
@@ -312,14 +325,10 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
         [&](FILE* f, uint64_t size) { return digest_file(f, size, stop, pressure.deadline); },
         pressure.deadline, 1);
     source.validate_binding(source.file, 1);
-    xllama::MoeExpertStreamOptions options;
     options.slots = slots;
     options.budget_bytes = 1536 * mib;
-    auto& m = options.memory.emplace();
     m.in_use = Memory::AppMemoryUsage();
     m.app_quota = Memory::AppMemoryUsageLimit();
-    m.process_budget = budget;
-    m.reserve = reserve;
     m.resident_weights = 800 * mib;
     m.context = 128 * mib;
     m.workspace = 256 * mib;
@@ -351,6 +360,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     params.tensor_buft_overrides = stream->tensor_overrides();
     source.validate_binding(source.file, 1);
     require(job.current(), "stale selection");
+    require(!pressure.stop(MoeLoadStage::Model), "CPU weight headroom");
     model.reset(stream->load_held_model(params));
     require(model && !pressure.stop(), "CPU model");
     stream->check_bound();
@@ -369,6 +379,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
         cp.cb_eval = LayerTrace::eval;
         cp.cb_eval_user_data = &capture;
     }
+    require(job.current() && !pressure.stop(MoeLoadStage::Context), "CPU context headroom");
     ctx.reset(llama_init_from_model(model.get(), cp));
     require(ctx && !pressure.stop() && llama_n_threads(ctx.get()) == 4 &&
                 llama_n_threads_batch(ctx.get()) == 4,
@@ -415,11 +426,20 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     uint64_t extra = 0;
     if (aborting) {
         require(requested, "missing abort timing");
+        auto tokens = turn_input(llama_model_get_vocab(model.get()), true, LLAMA_TOKEN_NULL, false);
+        if (abort_decode) {
+            const auto first = decode(tokens);
+            require(first == 124901, "recovery prefill");
+            tokens.assign(1, first);
+        }
+        const auto before = stream->counters().requests;
         abort.armed = true;
-        const int rc =
-            process(turn_input(llama_model_get_vocab(model.get()), true, LLAMA_TOKEN_NULL, false));
-        require(rc == 2 && abort.injected && abort.polls == 350 && stream->error().empty(),
+        const int rc = process(tokens);
+        require(rc == 2 && abort.injected && abort.polls == 350 && stream->error().empty() &&
+                    stream->counters().requests > before,
                 "graph abort missing");
+        if (abort_decode)
+            ids << " prefill_requests=" << before;
         *requested = abort.requested;
         require(drain.finish(), "abort terminal");
         if (mode == CpuMode::Stop) {
@@ -530,11 +550,12 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
 
 // Retire each interrupted graph and its verified file before acquiring
 // a new slot. Never resume a partially updated recurrent context.
-std::string recovery(const Input& input, xllama::ModelWriteGate& writers) {
+std::string recovery(const Input& input, xllama::ModelWriteGate& writers, bool abort_decode) {
     auto& hub = xllama::session_hub();
     auto& compute = xllama::process_compute_job_admission();
     std::ostringstream result;
-    result << "PASS profile=recover-8b bytes=" << input.expected.bytes << "\n";
+    result << "PASS profile=" << (abort_decode ? "recover-decode-8b" : "recover-8b")
+           << " bytes=" << input.expected.bytes << "\n";
     for (auto mode : {CpuMode::Stop, CpuMode::LowMemory, CpuMode::Smoke}) {
         const auto slots = mode == CpuMode::LowMemory ? 512u : 2u;
         const auto phase = mode == CpuMode::Stop        ? "stop"
@@ -545,7 +566,7 @@ std::string recovery(const Input& input, xllama::ModelWriteGate& writers) {
         {
             xllama::StreamedJob job(hub, compute, writers, hub.model_selection.begin());
             require(job.current(), "recovery slot busy");
-            line = cpu_probe(input, slots, mode, phase, job, &requested);
+            line = cpu_probe(input, slots, mode, phase, job, &requested, abort_decode);
             require(job.current(), "recovery selection");
         }
         const auto released = Clock::now();
@@ -636,8 +657,9 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
         for (const auto& input : inputs) {
             if (profile == input.profile)
                 line = probe(input);
-            if (profile == "recover-8b" && std::string(input.profile) == "8b")
-                line = recovery(input, writers);
+            if ((profile == "recover-8b" || profile == "recover-decode-8b") &&
+                std::string(input.profile) == "8b")
+                line = recovery(input, writers, profile == "recover-decode-8b");
             if (!input.prompt.empty()) {
                 for (const size_t slots : {2u, 512u}) {
                     const auto suffix = std::string(input.profile) + "-" + std::to_string(slots);

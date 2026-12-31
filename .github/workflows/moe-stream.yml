@@ -20,6 +20,7 @@ on:
       - "CMakePresets.json"
       - "include/xllama/moe_expert_stream.h"
       - "include/xllama/moe_expert_cache.h"
+      - "include/xllama/moe_stream_memory.h"
       - "src/bridge/moe_expert_stream.cpp"
       - "include/xllama/moe_streaming.h"
       - "src/bridge/moe_streaming.cpp"
@@ -33,6 +34,7 @@ on:
       - "patches/**"
       - "llama.cpp"
       - "scripts/apply-moe-patches.sh"
+      - "include/xllama/moe_stream_memory.h"
       - "src/bridge/moe_expert_stream.cpp"
   workflow_dispatch:
 

@@ -904,8 +904,15 @@ The independent cache ceiling still applies. Equality is allowed.
 
 An absent snapshot leaves `plan().projected_bytes` empty for the host parity
 harness. A projection applies only to that open and slot count. It neither
-reserves memory nor observes later pressure. The Windows caller still needs
-to obtain live bounds and refresh them on pressure, replacement and reopening.
+reserves memory nor observes later pressure. The manual Windows probe
+resamples usage and quota before loading weights and again before creating
+the context. `MoeStreamMemory::fits_remaining` subtracts current usage and
+reserve from the lower limit, then checks the remaining growth. The cache
+and staging are already allocated. The second check also excludes weights.
+Both retain the full metadata allowance for transient setup. During execution
+the probe checks the reserve on each abort poll. The bounds are specific
+to the fixed probe settings. Interactive configurations still require their
+own validated bounds and fresh measurements on every open and reuse.
 See the [integration gates](research/moe-upstream-readiness.md#supported-scope-of-the-optional-cpu-path).
 
 ### Embedding residency
