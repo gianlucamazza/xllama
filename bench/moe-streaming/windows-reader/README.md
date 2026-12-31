@@ -22,6 +22,13 @@ time. This checks compilation only. It does not link, package or run xllama.
   result and an untouched destination. One variant deliberately defers polling
   beyond the grace period to check renewal while pinned. A one-byte write into
   a three-byte read tests rejection of a short transfer.
+- The worker drops the reader and its original control while polling is deferred.
+  The same `ReaderDrain` used by the manual console profiles retains the final
+  control during exception unwinding. Check exactly one terminal observation,
+  file release and an unchanged destination for both an empty pipe and a
+  buffered full transfer. The guard waits on the worker until terminal I/O.
+  An interactive owner must keep this wait off the UI thread and outside the
+  hub mutex.
 
 The pipe test controls when the program observes completion. It cannot
 establish disk cancellation latency or console drain behaviour. It does not
