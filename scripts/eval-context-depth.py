@@ -46,6 +46,7 @@ from eval_datasets import DEFAULT_CACHE, EvalError, dataset_path, fetch, sha256_
 from think_split import split_think  # noqa: E402
 
 SPEC_PATH = ROOT / "bench/eval/context-depth.json"
+MANIFEST_PATH = ROOT / "uwp/models/manifest.json"
 CONDITIONS = ("long", "short", "absent", "single")
 ATTEMPTS = 3  # the first one and two retries
 TIMEOUT_S = 3600
@@ -120,6 +121,13 @@ def shipped_thinking(spec: dict, model: str) -> str:
     return "on" if "on" in spec["models"][model]["prompts"] else "off"
 
 
+def catalogue_sha256(model: str) -> str:
+    """The pin of the model file the app downloads for |model|."""
+    entries = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))["models"]
+    files = next(m["files"] for m in entries if m["name"] == model)
+    return next(f["sha256"] for f in files if f["filename"].endswith(".gguf"))
+
+
 def build_fixture(spec: dict, corpus: Path, gguf: Path, model: str, thinking: str, n_ctx: int,
                   condition: str, count: cd.Count, out: Path) -> None:
     prompt = spec["models"][model]["prompts"][thinking]
@@ -136,7 +144,7 @@ def build_fixture(spec: dict, corpus: Path, gguf: Path, model: str, thinking: st
             cases = [([dataclasses.replace(f, sentence=f.neutral) if f is asked else f
                        for f in facts], [asked]) for asked in facts]
         elif condition == "single":
-            only = [facts[text % len(spec["depths"])]]
+            only = [dataclasses.replace(cd.sampled_fact(spec, text), others=())]
             cases = [(only, only)]
         else:
             cases = [(facts, facts)]
@@ -214,6 +222,8 @@ class Run:
         self.common = {
             "run_id": uuid.uuid4().hex, **self.log.identity,
             **{k: self.header[k] for k in ("spec_sha256", "model", "thinking", "condition", "seed")},
+            # The console does not report the hash of the file it loaded.
+            "gguf_checked": target != "lan-api",
             "requested_n_ctx": self.header["n_ctx"], "server_args": server_args,
         }
 
@@ -270,7 +280,10 @@ def run_host(spec: dict, fixture: Path, gguf: Path, url: str, hardware: str, out
 
     def complete(prompt: str, n_predict: int, cache: bool) -> dict:
         return http_json(run.url + "/completion", {
-            "prompt": prompt, "n_predict": n_predict, "temperature": 0, "cache_prompt": cache,
+            "prompt": prompt, "n_predict": n_predict, "cache_prompt": cache,
+            # xllama's greedy path has no other stage (sampler_chain.h). Say so: the
+            # server's defaults come from the environment and the GGUF metadata too.
+            "temperature": 0, "samplers": ["temperature"], "repeat_penalty": 1.0, "mirostat": 0,
             "stop": ["<|im_end|>"]})
 
     def question(doc: dict, q: dict, cache: bool) -> dict:
@@ -304,7 +317,7 @@ def run_host(spec: dict, fixture: Path, gguf: Path, url: str, hardware: str, out
     for doc in run.docs:
         for q in run.pending(doc, "cold"):
             checked = (doc["text"] < spec["cold_texts"]
-                       and q["depth"] == spec["depths"][doc["text"] % len(spec["depths"])])
+                       and q["id"] == cd.sampled_fact(spec, doc["text"]).id)
             if q["kind"] == "literal" and (cold == "all" or checked):
                 run.ask(doc, q, "cold", lambda: question(doc, q, False))
 
@@ -323,11 +336,16 @@ def run_api(spec: dict, fixture: Path, url: str, hardware: str, out: Path) -> No
                          {"role": "user", "content": user}]}, token)
 
     try:
-        chat("Hello.", WARMUP_TOKENS)  # n_ctx is the session's once the model is resident
-        models = http_json(run.url + "/v1/models", token=token)["data"]
+        chat("Hello.", WARMUP_TOKENS)
+        # Not /v1/models: for a model that is not resident it reports the catalogue
+        # window, which the trained context may cut.
+        resident = http_json(run.url + "/api/ps", token=token)["models"]
     except (OSError, ValueError, KeyError) as e:
         raise EvalError(f"{run.url}: cannot load {model}: {e}") from e
-    n_ctx = next((m.get("n_ctx") for m in models if m["id"] == model), None)
+    if not resident or resident[0]["model"] != model:
+        raise EvalError(f"the console holds {resident[0]['model'] if resident else 'no model'}, "
+                        f"not {model}; is another client using it?")
+    n_ctx = resident[0]["context_length"]
     if n_ctx != run.header["n_ctx"]:
         raise EvalError(f"the console opened {n_ctx} tokens, the fixture needs {run.header['n_ctx']}")
     run.common.update(n_ctx=n_ctx, effective_n_ctx=n_ctx, server_version=None)
@@ -362,12 +380,15 @@ def report(spec: dict, paths: list[Path]) -> None:
     groups: dict[tuple, dict[int, list[dict]]] = {}
     controls: dict[tuple, list[dict]] = {}
     fixtures: dict[tuple, str] = {}
+    weights: dict[tuple, str] = {}
     for path in paths:
         for line in path.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
             if r["spec_sha256"] != sha256_file(SPEC_PATH):
                 raise EvalError(f"{path} was run with another version of {SPEC_PATH.name}")
             group = (r["model"], r["thinking"], r["hardware"], r["target"])
+            if weights.setdefault(group, r["gguf_sha256"]) != r["gguf_sha256"]:
+                raise EvalError(f"{path}: a second model file for {group}")
             cell = (*group, r["n_ctx"], r["condition"])
             if fixtures.setdefault(cell, r["fixture_sha256"]) != r["fixture_sha256"]:
                 raise EvalError(f"{path}: a second fixture for {cell}")
@@ -449,6 +470,8 @@ def main(argv: list[str] | None = None) -> int:
             thinking = args.thinking or shipped_thinking(spec, args.model)
             if thinking not in spec["models"][args.model]["prompts"]:
                 raise EvalError(f"{args.model} has no thinking {thinking} mode")
+            if sha256_file(args.gguf) != catalogue_sha256(args.model):
+                raise EvalError(f"{args.gguf} is not the file the catalogue pins for {args.model}")
             corpus = dataset_path(spec, "scifact-corpus", args.cache)
             args.out.parent.mkdir(parents=True, exist_ok=True)
             # Only the tokenizer is used, so the smallest context will do.

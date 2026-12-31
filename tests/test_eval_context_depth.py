@@ -188,7 +188,7 @@ def cell_rows(wrong=(), arm="reused", kind="literal", texts=range(20), depths=ra
 
 
 def cold_check(wrong=()):
-    return [r for t in range(10) for r in cell_rows(wrong, "cold", texts=[t], depths=[t % 5])]
+    return [r for t in range(10) for r in cell_rows(wrong, "cold", texts=[t], depths=[2 * t % 5])]
 
 
 WRONG_20 = {(t, d) for t in range(4) for d in range(5)}  # 80 correct, 16 per depth
@@ -223,9 +223,19 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual((s["verdict"], s["literal"]), ("pass", 100))
 
     def test_cold_check(self):
-        s = CD.summarize(cell_rows() + cold_check({(3, 3)}), SPEC)
+        s = CD.summarize(cell_rows() + cold_check({(3, 1)}), SPEC)
         self.assertEqual((s["verdict"], s["cold_changed"]), ("needs-cold", 1))
         self.assertEqual(self.verdict(cell_rows() + cold_check()[:9]), "incomplete")
+
+    def test_an_interrupted_cold_run_does_not_replace_the_check(self):
+        first_texts = cell_rows(arm="cold", texts=range(4))
+        self.assertEqual(self.verdict(cell_rows() + first_texts), "incomplete")
+
+    def test_cold_check_schedule_is_balanced(self):
+        facts = [CD.sampled_fact(SPEC, t) for t in range(20)]
+        self.assertEqual(len({f.question for f in facts}), 20)
+        for part, times in ((facts[:10], 2), (facts, 4)):
+            self.assertEqual(sorted(f.depth for f in part), sorted(SPEC["depths"] * times))
 
     def test_full_cold_score_replaces_the_reused_one(self):
         nineteen = WRONG_20 - {(0, 0)}
@@ -282,7 +292,8 @@ class Stub:
         self.requests, self.tokens = [], []
         self.answer = lambda prompt: "nothing"
         self.fail = 0  # answer this many questions with HTTP 500
-        self.reuse, self.extra_tokens = True, 0
+        self.reuse, self.cold_reuse, self.extra_tokens = True, False, 0
+        self.resident = None  # another model took the console: (id, n_ctx)
         self.cut = 0  # stop this many replies halfway
         outer = self
 
@@ -306,6 +317,9 @@ class Stub:
                                       "build_info": "stub"})
                 if self.path == "/v1/models":
                     return self.send({"data": [{"id": outer.model, "n_ctx": outer.n_ctx}]})
+                if self.path == "/api/ps":
+                    name, n_ctx = outer.resident or (outer.model, outer.n_ctx)
+                    return self.send({"models": [{"model": name, "context_length": n_ctx}]})
                 self.send({"status": "ok"})
 
             def do_POST(self):
@@ -320,7 +334,8 @@ class Stub:
                     return self.send({"error": "no"}, 500)
                 if self.path == "/completion":
                     n = COUNT(body["prompt"]) + outer.extra_tokens
-                    cached = n - 5 if body["cache_prompt"] and outer.reuse and question else 0
+                    reuse = outer.reuse if body["cache_prompt"] else outer.cold_reuse
+                    cached = n - 5 if reuse and question else 0
                     return self.send({"content": outer.answer(body["prompt"]), "stop_type": "eos",
                                       "tokens_predicted": 3,
                                       "timings": {"prompt_n": n - cached, "cache_n": cached}})
@@ -394,6 +409,8 @@ class RunTests(unittest.TestCase):
             self.assertIn(fact.question, body["prompt"])
             self.assertEqual((body["cache_prompt"], body["temperature"], body["n_predict"]),
                              (True, 0, 32))
+            self.assertEqual((body["samplers"], body["repeat_penalty"], body["mirostat"]),
+                             (["temperature"], 1.0, 0))
             self.assertEqual((row["fact_id"], row["arm"], row["status"]), (fact.id, "reused", "ok"))
             self.assertEqual(row["cached_tokens"], row["prompt_tokens"] - 5)
             self.assertEqual(row["hardware"], "test-host")
@@ -421,6 +438,12 @@ class RunTests(unittest.TestCase):
         self.stub.reuse = False
         rows = self.run_host(self.fixture([12]))
         self.assertEqual({(r["arm"], r["status"]) for r in rows}, {("reused", "error")})
+
+    def test_cold_question_with_reuse_is_an_error_row(self):
+        self.stub.cold_reuse = True
+        cold = [r for r in self.run_host(self.fixture([0])) if r["arm"] == "cold"]
+        self.assertEqual([(r["status"], r["attempt"]) for r in cold],
+                         [("error", 1), ("error", 2), ("error", 3)])
 
     def test_failure_is_retried_twice_then_recorded(self):
         self.stub.fail = 3
@@ -490,6 +513,12 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(CD.EvalError, "4096"):
             self.run_api(self.fixture([12]))
 
+    def test_api_run_needs_the_model_resident(self):
+        # /v1/models would still report the catalogue window of a model that is not loaded.
+        self.stub.resident = ("lfm3-1.7b", 2048)
+        with self.assertRaisesRegex(CD.EvalError, "lfm3-1.7b"):
+            self.run_api(self.fixture([12]))
+
     def test_api_token_is_sent_and_never_written(self):
         printed = io.StringIO()
         with mock.patch.dict(os.environ, {"XLLAMA_API_TOKEN": "s3cret"}), \
@@ -523,7 +552,8 @@ class RunTests(unittest.TestCase):
                 facts = {f.id: f for f in CD.facts_for(SPEC, doc["text"])}
                 if condition == "single":
                     q = facts[doc["questions"][0]["id"]]
-                    self.assertEqual((q.kind, q.depth), ("literal", SPEC["depths"][doc["text"] % 5]))
+                    self.assertEqual(q, CD.sampled_fact(SPEC, doc["text"]))
+                    self.assertEqual(doc["questions"][0]["others"], [])
                     self.assertIn(q.sentence, doc["document"])
                     self.assertEqual(sum(f.sentence in doc["document"] for f in facts.values()), 1)
                 elif condition == "absent":
@@ -552,6 +582,24 @@ class RunTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertRegex(text, r"\| 2048 .*\| 100/100 .*\| pass ")
         self.assertIn("Useful context: 2048", text)
+
+    def test_build_refuses_a_file_the_catalogue_does_not_pin(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = EVAL.main(["build", "--model", "lfm25-350m", "--gguf", str(self.gguf), "--server",
+                              "/nonexistent", "--n-ctx", "2048", "--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("catalogue", err.getvalue())
+
+    def test_report_refuses_two_model_files(self):
+        self.run_host(self.fixture([12]))
+        first = self.dir / "first.jsonl"
+        rows = [dict(r, n_ctx=4096, gguf_sha256="0" * 64, fixture_sha256="1" * 64)
+                for r in self.rows()]
+        first.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        code, text = self.report(first, self.out)
+        self.assertEqual(code, 2)
+        self.assertIn("model file", text)
 
     def test_report_refuses_mixed_fixtures(self):
         self.run_host(self.fixture([12]))

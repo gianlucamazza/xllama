@@ -94,6 +94,15 @@ def facts_for(spec: dict, text: int) -> list[Fact]:
     return facts
 
 
+def sampled_fact(spec: dict, text: int) -> Fact:
+    """The one literal fact of |text| that the cold check and the single control ask.
+
+    The step of two spreads all twenty archives over the texts; a plain
+    text % 5 would meet the pairing rule of facts_for and ask only four.
+    """
+    return facts_for(spec, text)[2 * text % len(spec["depths"])]
+
+
 @functools.lru_cache(maxsize=1)
 def _clean_abstracts(corpus: Path, banned: str, low: int, high: int) -> list[list[str]]:
     """The usable sentences of every abstract; the same for all texts of a build."""
@@ -267,7 +276,7 @@ def summarize(rows: list[dict], spec: dict) -> dict:
     elif len(cold) == asked:
         decided = cold
         verdict = "pass" if passes(cold) else "fail"
-    elif len(cold) < spec["cold_texts"]:
+    elif any(sampled_fact(spec, t).id not in cold for t in range(spec["cold_texts"])):
         verdict = "incomplete"
     else:
         verdict = "needs-cold" if changed else "pass"
