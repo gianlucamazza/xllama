@@ -42,6 +42,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 
 namespace xllama {
 
@@ -74,6 +76,17 @@ inline bool release_switched_away(bool has_session, const std::string& resident,
     return latest && has_session && resident != selected;
 }
 
+// The owner worker destroys this object only after draining all graph and
+// reader leases. ready() must also verify clean context and held binding.
+class StreamedSession : public Session {
+  public:
+    explicit StreamedSession(StreamedLoad identity) : load(std::move(identity)) {}
+    const StreamedLoad load;
+    const std::thread::id worker = std::this_thread::get_id();
+    bool usable() const noexcept override = 0;
+    virtual bool ready() const noexcept = 0;
+};
+
 struct SessionHub {
     std::mutex mtx;
     std::unique_ptr<Session> session; // guarded by mtx
@@ -100,7 +113,7 @@ struct SessionHub {
     // GUI reuse takes an API-loaded one over (session_residency.h).
     Session* ensure_locked(const std::string& model_id, const SessionParams& sp,
                            std::string* err = nullptr, SessionOwner owner = SessionOwner::Gui) {
-        if (streamed_job_) {
+        if (streamed_job_ || idle_stream_) {
             if (err)
                 *err = "streamed job busy";
             return nullptr;
@@ -145,12 +158,19 @@ struct SessionHub {
     // Under mtx: the files behind |model_id| changed (pull, import, promotion),
     // so a resident session of it is stale even with the same parameters.
     void invalidate_locked(const std::string& model_id) {
-        if (session && model == model_id)
+        if ((session && model == model_id) || (streamed_job_ && stream_model_ == model_id) ||
+            (idle_stream_ && idle_stream_->load.model == model_id))
             reset_locked();
     }
 
     // Under mtx: drop the resident session (e.g. to free RAM on demand).
     void reset_locked() {
+        // Synchronous callers may invalidate reuse but cannot wait for the
+        // owner under mtx. The next worker transition retires the stream.
+        if (idle_stream_ || streamed_job_) {
+            discard_stream_ = true;
+            return;
+        }
         residency.released();
         if (session) {
             session.reset();
@@ -161,6 +181,9 @@ struct SessionHub {
 
   private:
     friend class StreamedJob;
+    std::unique_ptr<StreamedSession> idle_stream_; // mutually exclusive with session
+    std::string stream_model_;                     // checked out or opening, under mtx
+    std::atomic<bool> discard_stream_{false};      // worker checks outside mtx
     bool streamed_job_ = false; // under mtx, reserved even while teardown waits outside mtx
 };
 
