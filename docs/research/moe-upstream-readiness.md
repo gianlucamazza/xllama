@@ -182,8 +182,12 @@ The [8B decode and recovery controls](evidence/2026-12-31-moe-decode-series-s/RE
 isolated the step 10 output difference to a selected router probability.
 Widening the Linux exponential moved the first mismatch to step 58
 but changed the greedy choice at turn 2 step 83. Keep it diagnostic.
+The [late decode comparison](evidence/2026-12-31-moe-decode-series-s/late.md)
+located the first attention difference in block 10. Widening both exponential
+and trigonometric calls reproduced the complete Xbox vocabulary rows on the
+two-turn 8B fixture in resident and streamed Linux controls. This is diagnostic only.
 The probe also retired an active graph after injected Stop and low quota
-and completed a fresh job in the same process. Interactive cancellation
+in prefill and decode and completed a fresh job in the same process. Interactive cancellation
 and a real pressure event remain untested.
 
 The [worker drain follow-up](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8258008012)
