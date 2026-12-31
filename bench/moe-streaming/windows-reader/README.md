@@ -203,6 +203,11 @@ Use the same manual package and 8B file. Run one profile per launch.
   complete output rows against the corresponding run without the callback.
   Keep duplicate names in execution order. This captures recurrent inputs
   visible to the graph, not a serialized cache.
+- `late-8b-2` and `late-8b-512` use the same free-generation fixture and
+  payload cap. Save the first 56 output rows as controls, then capture
+  steps 57 and 58. Compare all 58 rows with the uninstrumented run on each
+  platform before comparing the two graphs across platforms. The wider
+  exponential is a Linux-only diagnostic. Keep the aligned baseline too.
 - `recover-8b` runs three independent opens in one process. It injects
   Stop at the 350th CPU graph abort poll during prefill with two slots.
   After teardown it opens with 512 slots and injects insufficient headroom
