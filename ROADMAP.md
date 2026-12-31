@@ -143,6 +143,9 @@ from supplied estimates. The [Series S CPU smoke](docs/research/moe-upstream-rea
 passed at both cache sizes with live quota checks. The [two-turn probe](docs/research/evidence/2026-12-31-moe-turns-series-s/README.md)
 completed after Stop between turns. The [8B prefix comparison](docs/research/evidence/2026-12-31-moe-prefix-series-s/README.md)
 located the first different choice from Linux at step 90 of the second turn.
+The [Linux kernel controls](docs/research/evidence/2026-12-31-moe-layers-series-s/README.md)
+reproduced the Series S expert selections on prefill and both greedy sequences.
+Logits still differ during decode.
 Interactive cancellation, idle ownership and pressure recovery remain open in #481. The [resident GPU operator](docs/research/evidence/2026-12-30-moe-gpu-series-s/README.md) passed its isolated checks. Streamed GPU acceptance is separate. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
