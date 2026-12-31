@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
 """Tests for the context-depth recall eval — texts, scoring, decision, runs (#816)."""
 
+import contextlib
+import http.server
+import importlib.util
+import io
 import json
+import os
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import context_depth as CD  # noqa: E402
+
+_LOADER = importlib.util.spec_from_file_location(
+    "eval_context_depth", ROOT / "scripts/eval-context-depth.py")
+EVAL = importlib.util.module_from_spec(_LOADER)
+assert _LOADER.loader is not None
+_LOADER.loader.exec_module(EVAL)
 
 SPEC = CD.load_spec(ROOT / "bench/eval/context-depth.json")
 CHATML = SPEC["models"]["lfm25-350m"]["prompts"]["off"]
@@ -251,6 +264,296 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual((low, high), CD.bootstrap_interval(mixed, 1))
         self.assertGreater(high - low, 0.3)
         self.assertEqual(CD.bootstrap_interval([(5, 5)] * 20, 1), (1.0, 1.0))
+
+
+
+class Stub:
+    """llama-server and the console LAN API, counting one token per word."""
+
+    def __init__(self):
+        self.n_ctx, self.model = 2048, "lfm25-350m"
+        self.requests, self.tokens = [], []
+        self.answer = lambda prompt: "nothing"
+        self.fail = 0  # answer this many questions with HTTP 500
+        self.reuse, self.extra_tokens = True, 0
+        self.cut = 0  # stop this many replies halfway
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def send(self, body, status=200):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                if outer.cut and self.path == "/completion":
+                    outer.cut -= 1
+                    data = data[:10]
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path == "/props":
+                    return self.send({"default_generation_settings": {"n_ctx": outer.n_ctx},
+                                      "build_info": "stub"})
+                if self.path == "/v1/models":
+                    return self.send({"data": [{"id": outer.model, "n_ctx": outer.n_ctx}]})
+                self.send({"status": "ok"})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/tokenize":
+                    return self.send({"tokens": body["content"].split()})
+                outer.requests.append(body)
+                outer.tokens.append(self.headers.get("Authorization"))
+                question = body.get("n_predict") != 0 and body.get("max_tokens") != EVAL.WARMUP_TOKENS
+                if question and outer.fail:
+                    outer.fail -= 1
+                    return self.send({"error": "no"}, 500)
+                if self.path == "/completion":
+                    n = COUNT(body["prompt"]) + outer.extra_tokens
+                    cached = n - 5 if body["cache_prompt"] and outer.reuse and question else 0
+                    return self.send({"content": outer.answer(body["prompt"]), "stop_type": "eos",
+                                      "tokens_predicted": 3,
+                                      "timings": {"prompt_n": n - cached, "cache_n": cached}})
+                prompt = CHATML["head"] + body["messages"][1]["content"] + CHATML["tail"]
+                self.send({"choices": [{"finish_reason": "stop",
+                                        "message": {"content": outer.answer(prompt)}}],
+                           "usage": {"prompt_tokens": COUNT(prompt), "completion_tokens": 3,
+                                     "prompt_tokens_details": {"cached_tokens": 9}}})
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        threading.Thread(target=self.httpd.serve_forever, args=(0.01,), daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class RunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.shared = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.shared.cleanup)
+        root = Path(cls.shared.name)
+        cls.corpus = root / "corpus.jsonl"
+        cls.corpus.write_text("".join(json.dumps({"text": s}) + "\n" for s in sentences(2000)))
+        cls.gguf = root / "m.gguf"
+        cls.gguf.write_bytes(b"weights")
+        cls.full = root / "long.jsonl"
+        cls.build(cls.full)
+
+    @classmethod
+    def build(cls, out, **more):
+        args = dict(model="lfm25-350m", thinking="off", n_ctx=2048, condition="long")
+        EVAL.build_fixture(SPEC, cls.corpus, cls.gguf, count=COUNT, out=out, **{**args, **more})
+
+    def setUp(self):
+        self.stub = Stub()
+        self.addCleanup(self.stub.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.out = self.dir / "rows.jsonl"
+
+    def fixture(self, texts, source=None):
+        lines = (source or self.full).read_text().splitlines(keepends=True)
+        path = self.dir / "fixture.jsonl"
+        path.write_text(lines[0] + "".join(lines[1 + t] for t in texts))
+        return path
+
+    def run_host(self, fixture, cold="check", gguf=None):
+        EVAL.run_host(SPEC, fixture, gguf or self.gguf, self.stub.url, "test-host", self.out,
+                      cold=cold, server_args=["-x"])
+        return self.rows()
+
+    def run_api(self, fixture):
+        EVAL.run_api(SPEC, fixture, self.stub.url, "test-console", self.out)
+        return self.rows()
+
+    def rows(self):
+        return [json.loads(line) for line in self.out.read_text().splitlines()]
+
+    def test_run_primes_then_asks_in_order(self):
+        rows = self.run_host(self.fixture([12]))
+        prime, *asked = self.stub.requests
+        self.assertEqual(prime["n_predict"], 0)
+        self.assertNotIn("Question:", prime["prompt"])
+        self.assertEqual(len(asked), 10)
+        for fact, body, row in zip(CD.facts_for(SPEC, 12), asked, rows):
+            self.assertTrue(body["prompt"].startswith(prime["prompt"]))
+            self.assertIn(fact.question, body["prompt"])
+            self.assertEqual((body["cache_prompt"], body["temperature"], body["n_predict"]),
+                             (True, 0, 32))
+            self.assertEqual((row["fact_id"], row["arm"], row["status"]), (fact.id, "reused", "ok"))
+            self.assertEqual(row["cached_tokens"], row["prompt_tokens"] - 5)
+            self.assertEqual(row["hardware"], "test-host")
+
+    def test_right_answers_score(self):
+        codes = {f.question: f.expected for f in CD.facts_for(SPEC, 12)}
+        self.stub.answer = lambda p: next((c for q, c in codes.items() if q in p), "")
+        self.assertTrue(all(r["correct"] for r in self.run_host(self.fixture([12]))))
+
+    def test_cold_check_covers_ten_texts_two_per_depth(self):
+        cold = [r for r in self.run_host(self.fixture(range(20))) if r["arm"] == "cold"]
+        self.assertEqual([r["text"] for r in cold], list(range(10)))
+        self.assertEqual(sorted(r["depth"] for r in cold), sorted(SPEC["depths"] * 2))
+        self.assertEqual({r["kind"] for r in cold}, {"literal"})
+        self.assertEqual({r["cached_tokens"] for r in cold}, {0})
+
+    def test_cold_all_adds_every_literal_question(self):
+        fixture = self.fixture([0, 12])
+        self.run_host(fixture)
+        rows = self.run_host(fixture, cold="all")
+        self.assertEqual(len([r for r in rows if r["arm"] == "cold"]), 10)
+        self.assertEqual(len([r for r in rows if r["arm"] == "reused"]), 20)
+
+    def test_reused_question_without_reuse_is_an_error_row(self):
+        self.stub.reuse = False
+        rows = self.run_host(self.fixture([12]))
+        self.assertEqual({(r["arm"], r["status"]) for r in rows}, {("reused", "error")})
+
+    def test_failure_is_retried_twice_then_recorded(self):
+        self.stub.fail = 3
+        rows = self.run_host(self.fixture([12]))
+        self.assertEqual([(r["status"], r["attempt"]) for r in rows[:4]],
+                         [("error", 1), ("error", 2), ("error", 3), ("ok", 1)])
+        self.assertEqual(len({r["fact_id"] for r in rows[:3]}), 1)
+
+    def test_failure_then_success_keeps_both_attempts(self):
+        self.stub.fail = 1
+        rows = self.run_host(self.fixture([12]))
+        self.assertEqual([(r["status"], r["attempt"]) for r in rows[:2]], [("error", 1), ("ok", 2)])
+        self.assertEqual(len(rows), 11)
+
+    def test_a_reply_cut_by_the_connection_is_retried(self):
+        self.stub.cut = 1
+        rows = self.run_host(self.fixture([12]))
+        self.assertEqual([(r["status"], r["attempt"]) for r in rows[:2]], [("error", 1), ("ok", 2)])
+
+    def test_a_dead_server_stops_the_run(self):
+        self.stub.close()
+        self.addCleanup(setattr, self.stub, "close", lambda: None)
+        with self.assertRaises(CD.EvalError):
+            self.run_host(self.fixture([12]))
+
+    def test_smaller_effective_window_stops_the_run(self):
+        self.stub.n_ctx = 1024
+        with self.assertRaisesRegex(CD.EvalError, "1024"):
+            self.run_host(self.fixture([12]))
+        self.assertEqual(self.stub.requests, [])
+
+    def test_prompt_token_mismatch_stops_the_run(self):
+        self.stub.extra_tokens = 1
+        with self.assertRaisesRegex(CD.EvalError, "tokens"):
+            self.run_host(self.fixture([12]))
+
+    def test_resume_skips_done_rows_and_drops_a_partial_line(self):
+        fixture = self.fixture([12])
+        lines = [json.dumps(r) + "\n" for r in self.run_host(fixture)]
+        self.out.write_text("".join(lines[:4]) + lines[4][:30])
+        self.stub.requests.clear()
+        rows = self.run_host(fixture)
+        self.assertEqual(len(self.stub.requests), 1 + 6)
+        self.assertEqual([r["fact_id"] for r in rows], [f.id for f in CD.facts_for(SPEC, 12)])
+
+    def test_resume_refuses_another_fixture_or_model(self):
+        self.run_host(self.fixture([12]))
+        with self.assertRaises(CD.EvalError):
+            self.run_host(self.fixture([13]))
+        other = self.dir / "other.gguf"
+        other.write_bytes(b"others")
+        with self.assertRaises(CD.EvalError):
+            self.run_host(self.fixture([12]), gguf=other)
+
+    def test_api_run_sends_literal_only_without_priming(self):
+        rows = self.run_api(self.fixture([12]))
+        warmup, *asked = self.stub.requests
+        self.assertEqual(warmup["max_tokens"], EVAL.WARMUP_TOKENS)
+        self.assertEqual(len(asked), 5)
+        self.assertEqual([m["role"] for m in asked[0]["messages"]], ["system", "user"])
+        self.assertEqual((asked[0]["temperature"], asked[0]["max_tokens"]), (0, 32))
+        self.assertEqual({(r["arm"], r["kind"], r["cached_tokens"]) for r in rows},
+                         {("served", "literal", 9)})
+
+    def test_api_window_must_match(self):
+        self.stub.n_ctx = 4096
+        with self.assertRaisesRegex(CD.EvalError, "4096"):
+            self.run_api(self.fixture([12]))
+
+    def test_api_token_is_sent_and_never_written(self):
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ, {"XLLAMA_API_TOKEN": "s3cret"}), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            self.run_api(self.fixture([12]))
+        self.assertEqual(set(self.stub.tokens), {"Bearer s3cret"})
+        self.assertNotIn("s3cret", self.out.read_text() + printed.getvalue())
+
+    def test_unclosed_reasoning_scores_wrong(self):
+        source = self.dir / "think.jsonl"
+        self.build(source, model="lfm3-1.7b", thinking="on", n_ctx=4096)
+        self.stub.n_ctx = 4096
+        codes = {f.question: f.expected for f in CD.facts_for(SPEC, 12)}
+        find = lambda p: next((c for q, c in codes.items() if q in p), "")  # noqa: E731
+        self.stub.answer = lambda p: "the answer is " + find(p)
+        rows = self.run_host(self.fixture([12], source))
+        self.assertFalse(any(r["correct"] for r in rows))
+        self.out.unlink()
+        self.stub.answer = lambda p: "hm</think>" + find(p)
+        self.assertTrue(all(r["correct"] for r in self.run_host(self.fixture([12], source))))
+
+    def test_build_controls(self):
+        for condition, documents, questions in (("short", 20, 10), ("absent", 200, 1),
+                                                ("single", 20, 1)):
+            out = self.dir / f"{condition}.jsonl"
+            self.build(out, condition=condition)
+            _, docs = EVAL.load_fixture(SPEC, out)
+            self.assertEqual({len(d["questions"]) for d in docs}, {questions}, condition)
+            self.assertEqual(len(docs), documents)
+            for doc in docs:
+                facts = {f.id: f for f in CD.facts_for(SPEC, doc["text"])}
+                if condition == "single":
+                    q = facts[doc["questions"][0]["id"]]
+                    self.assertEqual((q.kind, q.depth), ("literal", SPEC["depths"][doc["text"] % 5]))
+                    self.assertIn(q.sentence, doc["document"])
+                    self.assertEqual(sum(f.sentence in doc["document"] for f in facts.values()), 1)
+                elif condition == "absent":
+                    q = facts[doc["questions"][0]["id"]]
+                    self.assertNotIn(q.sentence, doc["document"])
+                    self.assertIn(q.neutral, doc["document"])
+                    self.assertEqual(sum(f.sentence in doc["document"] for f in facts.values()), 9)
+                if condition != "single":
+                    self.assertLessEqual(doc["questions"][0]["prompt_tokens"], SPEC["short_tokens"])
+
+    def report(self, *paths):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = EVAL.main(["report", *map(str, paths)])
+        return code, out.getvalue()
+
+    def test_report(self):
+        by_text = {}
+        for t in range(20):
+            for f in CD.facts_for(SPEC, t):
+                by_text[f.sentence, f.question] = f.expected
+        self.stub.answer = lambda p: next(
+            (c for (s, q), c in by_text.items() if s in p and q in p), "")
+        self.run_host(self.full)
+        code, text = self.report(self.out)
+        self.assertEqual(code, 0)
+        self.assertRegex(text, r"\| 2048 .*\| 100/100 .*\| pass ")
+        self.assertIn("Useful context: 2048", text)
+
+    def test_report_refuses_mixed_fixtures(self):
+        self.run_host(self.fixture([12]))
+        first = self.dir / "first.jsonl"
+        self.out.rename(first)
+        self.run_host(self.fixture([13]))
+        code, text = self.report(first, self.out)
+        self.assertEqual(code, 2)
+        self.assertIn("fixture", text)
 
 
 if __name__ == "__main__":
