@@ -9,6 +9,7 @@ docs/superpowers/specs/2026-12-31-context-depth-eval-design.md.
 
 from __future__ import annotations
 
+import functools
 import json
 import random
 import re
@@ -93,22 +94,24 @@ def facts_for(spec: dict, text: int) -> list[Fact]:
     return facts
 
 
+@functools.lru_cache(maxsize=1)
+def _clean_abstracts(corpus: Path, banned: str, low: int, high: int) -> list[list[str]]:
+    """The usable sentences of every abstract; the same for all texts of a build."""
+    pattern = re.compile(banned, re.IGNORECASE)
+    with corpus.open(encoding="utf-8") as f:
+        abstracts = [json.loads(line)["text"] for line in f if line.strip()]
+    return [[s for s in re.split(r"(?<=[.!?])\s+", a.strip())
+             if low <= len(s.split()) <= high and not pattern.search(s)] for a in abstracts]
+
+
 def filler(spec: dict, corpus: Path, text: int) -> list[str]:
     """Sentences of the shuffled abstracts that cannot be taken for a fact."""
     words = spec["archives"] + spec["people"] + [p["city"] for p in spec["pairs"]]
     words += [p["place"].removeprefix("the ") for p in spec["pairs"]]
-    banned = re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b|\d{6}|\d{3},\d{3}",
-                        re.IGNORECASE)
-    low, high = spec["sentence_words"]
-    with corpus.open(encoding="utf-8") as f:
-        abstracts = [json.loads(line)["text"] for line in f if line.strip()]
+    banned = r"\b(?:" + "|".join(map(re.escape, words)) + r")\b|\d{6}|\d{3},\d{3}"
+    abstracts = list(_clean_abstracts(corpus, banned, *spec["sentence_words"]))
     random.Random(f"{spec['seed']}-{text}-filler").shuffle(abstracts)
-    out = []
-    for abstract in abstracts:
-        for sentence in re.split(r"(?<=[.!?])\s+", abstract.strip()):
-            if low <= len(sentence.split()) <= high and not banned.search(sentence):
-                out.append(sentence)
-    return out
+    return [s for abstract in abstracts for s in abstract]
 
 
 def render(spec: dict, prompt: dict, document: str, question: str) -> str:
@@ -160,7 +163,11 @@ def build_document(spec: dict, prompt: dict, sentences: list[str], facts: list[F
 
     questions = [f.question for f in facts]
     longest = max(questions, key=weight)
-    low, high = 0, len(sentences)
+    # Double first: only sentences near the length needed are ever counted.
+    low, high = 0, 1
+    while high < len(sentences) and size(high, [longest]) <= budget:
+        low, high = high, high * 2
+    high = min(high, len(sentences))
     while low < high:
         mid = (low + high + 1) // 2
         if size(mid, [longest]) <= budget:

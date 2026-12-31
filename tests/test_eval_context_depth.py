@@ -117,6 +117,13 @@ class TextTests(unittest.TestCase):
             self.assertAlmostEqual(doc.actual_depth[f.id], before / doc.tokens)
             self.assertLessEqual(abs(doc.actual_depth[f.id] - f.depth), 0.02)
 
+    def test_counting_stays_near_the_length_needed(self):
+        # Every count is a request to the tokenizer; the corpus has about 30000 sentences.
+        calls = []
+        CD.build_document(SPEC, CHATML, sentences(30000), CD.facts_for(SPEC, 3), 1797,
+                          lambda s: calls.append(s) or COUNT(s))
+        self.assertLess(len(calls), 500)
+
     def test_lead_fact_comes_first(self):
         facts = CD.facts_for(SPEC, 3)
         doc = CD.build_document(SPEC, CHATML, sentences(2000), facts, 1797, COUNT)
