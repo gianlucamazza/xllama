@@ -168,6 +168,12 @@ subsequently ran the [full-file CPU smoke](evidence/2026-12-30-moe-cpu-series-s/
 with both cache profiles on Series S. The probe checked the first three
 greedy IDs and live app usage in a fresh process for each configuration.
 
+The [Series S two-turn receipts](evidence/2026-12-31-moe-turns-series-s/README.md)
+cover active slot reservation, Stop during a staged read attempt and reuse
+after drain. Both models completed both turns at both cache sizes. No native
+abort was observed. Trace the 8B second-turn length difference against Linux
+before drawing conclusions about cross-platform token parity.
+
 **P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
 including the last owner leaving while I/O is pending and the turn covered by

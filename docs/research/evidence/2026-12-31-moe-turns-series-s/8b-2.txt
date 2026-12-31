@@ -1,0 +1,1 @@
+PASS profile=turns-8b-2 bytes=5155564768 projected=1812548959 quota=5368709120 sampled_usage=661872640 cache_bytes=6024543 requests=66591 hits=0 logical_bytes=147001171968 turn1_tokens=97 stop_submitted=1 stop_committed=0 cancels=0 stop_error=0 turn2_tokens=148 eog=2
