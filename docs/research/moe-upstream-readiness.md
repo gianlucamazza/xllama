@@ -178,8 +178,13 @@ Linux logits already differed on the first row. The [layer trace and Linux contr
 located the first measured difference at block 0's Q4_K input projection.
 Separate tiled AVX2 arithmetic and disabling LLAMAFILE on Linux reproduced
 the ordered prefill routes, first output row and greedy IDs on this fixture.
-The first remaining output difference is turn 1 step 10. Check decode state
-and intermediate activations before extending this result to other inputs.
+The [8B decode and recovery controls](evidence/2026-12-31-moe-decode-series-s/README.md)
+isolated the step 10 output difference to a selected router probability.
+Widening the Linux exponential moved the first mismatch to step 58
+but changed the greedy choice at turn 2 step 83. Keep it diagnostic.
+The probe also retired an active graph after injected Stop and low quota
+and completed a fresh job in the same process. Interactive cancellation
+and a real pressure event remain untested.
 
 **P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
