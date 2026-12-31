@@ -5,6 +5,7 @@
 // WindowsIo adapter without changing its code or adding hooks to the app.
 #include "uwp/windows_held_reader.cpp"
 
+#include "reader-drain.h"
 #include <cstdio>
 
 namespace {
@@ -96,13 +97,25 @@ struct PipeIo {
     std::shared_ptr<TurnGate> gate;
     bool stop;
     bool& defer_poll;
+    struct Observed {
+        unsigned terminals = 0;
+        IoResult result{};
+    };
+    Observed* observed = nullptr;
+    bool complete_first = false;
+    IoResult buffered_result{};
     bool identity() const noexcept {
         return true;
     }
     IoResult start(uint64_t offset, unsigned char* dst, size_t bytes) noexcept {
         auto result = io.start(offset, dst, bytes);
-        if (stop && !result.terminal && !result.error)
+        if (stop && !result.terminal && !result.error) {
+            // Order completion before Stop explicitly. Only delivery to the core
+            // is delayed in this arm, independent of OS scheduling.
+            if (complete_first)
+                buffered_result = io.poll(1000);
             gate->request_stop(1);
+        }
         return result;
     }
     void cancel() noexcept {
@@ -112,12 +125,17 @@ struct PipeIo {
         // Withhold observation only. The real cancellation still goes to Windows.
         if (defer_poll)
             return {false, 0, 0};
-        return io.poll(timeout);
+        auto result = buffered_result.terminal ? buffered_result : io.poll(timeout);
+        buffered_result = {};
+        if (result.terminal && observed) {
+            ++observed->terminals;
+            observed->result = result;
+        }
+        return result;
     }
 };
 
-void pipe_read(bool cancel, bool delayed = false) {
-    auto owner = std::make_shared<FileOwner>();
+Handle connect_pipe(const std::shared_ptr<FileOwner>& owner) {
     const auto name = LR"(\\.\pipe\xllama-reader-)" + std::to_wstring(GetCurrentProcessId());
     owner->async_file = Handle(CreateNamedPipeW(
         name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -126,6 +144,73 @@ void pipe_read(bool cancel, bool delayed = false) {
     require(owner->async_file.value != INVALID_HANDLE_VALUE, "pipe server");
     Handle writer(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr));
     require(writer.value != INVALID_HANDLE_VALUE, "pipe writer");
+    return writer;
+}
+
+// Model an exception leaving the worker while completion is still unknown.
+// Only the worker's drain guard may retain the control after the read.
+void last_owner(bool buffered) {
+    using Core = StagedReaderCore<PipeIo>;
+    auto owner = std::make_shared<FileOwner>();
+    auto writer = connect_pipe(owner);
+    if (buffered) {
+        DWORD written = 0;
+        require(WriteFile(writer.value, "abc", 3, &written, nullptr) && written == 3,
+                "buffer input");
+    }
+    std::weak_ptr<FileOwner> file = owner;
+    const auto deadline = Clock::now() + 10s;
+    owner->gate = std::make_shared<TurnGate>(1, deadline);
+    bool defer = true;
+    PipeIo::Observed observed;
+    auto control = std::make_shared<HeldControl<FileOwner, Core>>(owner);
+    control->core = std::make_shared<Core>(
+        PipeIo{WindowsIo(owner), owner->gate, true, defer, &observed, buffered}, 3, 3, owner->gate);
+    owner->reader_created = true;
+    auto reader = std::make_shared<StagedFileReader<Core>>(control->core);
+    unsigned char dst[3] = {9, 8, 7};
+    owner.reset();
+    try {
+        ReaderDrain drain{control};
+        struct ResumePolling {
+            bool& defer;
+            ~ResumePolling() {
+                defer = false;
+            }
+        } resume{defer};
+        try {
+            reader->read(0, dst, 3);
+            require(false, "pending read committed");
+        } catch (const StoppedRead&) {
+            require(!control->drain_to_terminal() && !control->renew(2, deadline),
+                    "renewed with pending operation");
+            bool refused = false;
+            try {
+                reader->read(0, dst, 3);
+            } catch (const std::logic_error&) {
+                refused = true;
+            }
+            require(refused, "late read submitted");
+            reader.reset();
+            control.reset();
+            require(!file.expired() && !observed.terminals, "early release");
+            throw;
+        }
+    } catch (const StoppedRead&) {
+        require(observed.terminals == 1 && file.expired(), "last owner lost pending drain");
+        const auto result = observed.result;
+        if (buffered)
+            require(!result.error && result.bytes == 3, "missing completed transfer");
+        else
+            require(result.aborted && result.error == ERROR_OPERATION_ABORTED && !result.bytes,
+                    "missing aborted transfer");
+        require(dst[0] == 9 && dst[1] == 8 && dst[2] == 7, "late publication");
+    }
+}
+
+void pipe_read(bool cancel, bool delayed = false) {
+    auto owner = std::make_shared<FileOwner>();
+    auto writer = connect_pipe(owner);
     if (!cancel) {
         DWORD done = 0;
         require(WriteFile(writer.value, "x", 1, &done, nullptr) && done == 1, "short input");
@@ -175,6 +260,9 @@ int main() {
         std::puts("PASS pending pipe read cancelled and drained");
         pipe_read(true, true);
         std::puts("PASS renewal blocked until deferred terminal observation");
+        last_owner(false);
+        last_owner(true);
+        std::puts("PASS last worker drains before releasing pending pipe");
         pipe_read(false);
         std::puts("PASS short pipe read rejected without publication");
     } catch (const std::exception& e) {

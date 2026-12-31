@@ -8,6 +8,7 @@
 #include "ggml-cpp.h"
 #include "ggml-cpu.h"
 #include "layer-trace.h"
+#include "reader-drain.h"
 #include "uwp/windows_held_reader.h"
 #include "xllama/ggml_d3d12.h"
 #include "xllama/llama_batch.h"
@@ -179,24 +180,6 @@ struct Pressure {
     }
 };
 
-struct Drain {
-    std::shared_ptr<WindowsInputControl> control;
-    bool done = false;
-    bool finish() noexcept {
-        const auto until = Clock::now() + std::chrono::seconds(2);
-        while (!done && Clock::now() < until)
-            done = control->drain_to_terminal();
-        return done;
-    }
-    ~Drain() {
-        if (!finish()) {
-            xllama::log_output("[moe-reader] waiting for terminal I/O\n");
-            while (!finish())
-                std::this_thread::yield();
-        }
-    }
-};
-
 // Fixed ChatML fixtures on the two pinned tokenizers. For 24B prefill the same
 // reasoning close used for a zero budget, then let the model end each turn.
 std::vector<llama_token> turn_input(const llama_vocab* vocab, bool first, llama_token previous,
@@ -222,11 +205,10 @@ std::vector<llama_token> turn_input(const llama_vocab* vocab, bool first, llama_
 
 // Race a targeted Stop with a staged read between two clean graph boundaries.
 // Distinguish a stop before submission, a completed transfer and a real cancel.
-uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Drain& drain,
+uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, ReaderDrain& drain,
                         Clock::time_point deadline, std::ostringstream& facts) {
     auto control = source.control;
-    require(drain.finish() && control->renew(2, deadline), "stop turn");
-    drain.done = false;
+    require(drain.finish() && drain.renew(2, deadline), "stop turn");
     source.validate_binding(source.file, 2);
     const auto before = reader.ledger_after_drain();
     std::vector<unsigned char> data(xllama::staged::stage_limit, 0xa5);
@@ -271,8 +253,7 @@ uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Dr
             (!after.first_native_error || (after.first_native_error == ERROR_OPERATION_ABORTED &&
                                            after.cancellations > before.cancellations)),
         "stop cause");
-    require(!control->renew(2, deadline) && control->renew(3, deadline), "next turn");
-    drain.done = false;
+    require(!drain.renew(2, deadline) && drain.renew(3, deadline), "next turn");
     control->request_stop(2);
     source.validate_binding(source.file, 3);
     facts << " stop_submitted=" << (after.submissions - before.submissions)
@@ -352,7 +333,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     LayerTrace capture;
     capture.decode = mode == CpuMode::Decode;
     xllama::LlamaContextPtr ctx;
-    Drain drain{source.control};
+    ReaderDrain drain{source.control};
     stream =
         xllama::MoeExpertStream::open_held(std::shared_ptr<FILE>(source.file_anchor, source.file),
                                            reader, input.expected.bytes, options);
@@ -504,9 +485,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
             ids << " turn" << i << "_tokens=" << generated;
             if (i == 1) {
                 if (mode == CpuMode::Control) {
-                    require(drain.finish() && source.control->renew(3, pressure.deadline),
-                            "control renewal");
-                    drain.done = false;
+                    require(drain.finish() && drain.renew(3, pressure.deadline), "control renewal");
                 } else {
                     extra = interrupt_read(source, *reader, drain, pressure.deadline, ids);
                 }
@@ -598,38 +577,42 @@ std::string probe(const Input& input) {
     require(!identity.empty(), "empty identity");
     auto reader = source.make_reader(4096);
     auto control = source.control;
-    source.validate_binding(source.file, 1);
-    unsigned char data[4096]{};
-    unsigned char reference[4096]{};
-    auto compare = [&](uint64_t offset) {
-        require(_fseeki64(source.file, static_cast<int64_t>(offset), SEEK_SET) == 0 &&
-                    fread(reference, 1, sizeof(reference), source.file) == sizeof(reference),
-                "reference");
-        require(reader->read(offset, data, sizeof(data)) == sizeof(data) &&
-                    std::memcmp(data, reference, sizeof(data)) == 0,
-                "offset mismatch");
-    };
-    compare(0);
-    require(std::memcmp(data, "GGUF", 4) == 0, "GGUF magic");
-    compare(input.expected.bytes / 2);
-    control->request_stop(1);
-    source.validate_terminal(source.file, 1);
-    bool stopped = false;
-    data[0] = 0xa5;
-    try {
-        reader->read(0, data, 1);
-    } catch (const StoppedRead&) {
-        stopped = true;
+    Ledger stats{};
+    {
+        ReaderDrain drain{control};
+        source.validate_binding(source.file, 1);
+        unsigned char data[4096]{};
+        unsigned char reference[4096]{};
+        auto compare = [&](uint64_t offset) {
+            require(_fseeki64(source.file, static_cast<int64_t>(offset), SEEK_SET) == 0 &&
+                        fread(reference, 1, sizeof(reference), source.file) == sizeof(reference),
+                    "reference");
+            require(reader->read(offset, data, sizeof(data)) == sizeof(data) &&
+                        std::memcmp(data, reference, sizeof(data)) == 0,
+                    "offset mismatch");
+        };
+        compare(0);
+        require(std::memcmp(data, "GGUF", 4) == 0, "GGUF magic");
+        compare(input.expected.bytes / 2);
+        control->request_stop(1);
+        source.validate_terminal(source.file, 1);
+        bool stopped = false;
+        data[0] = 0xa5;
+        try {
+            reader->read(0, data, 1);
+        } catch (const StoppedRead&) {
+            stopped = true;
+        }
+        require(stopped && data[0] == 0xa5 && drain.finish(), "stop/drain");
+        require(!drain.renew(1, deadline) && drain.renew(2, deadline), "renew");
+        source.validate_binding(source.file, 2);
+        compare(input.expected.bytes - sizeof(data));
+        require(drain.finish(), "final drain");
+        stats = reader->ledger_after_drain();
+        require(stats.submissions == 3 && stats.terminal_operations == 3 && stats.commits == 3 &&
+                    stats.committed_bytes == 3 * sizeof(data) && !stats.first_native_error,
+                "ledger");
     }
-    require(stopped && data[0] == 0xa5 && control->drain_to_terminal(), "stop/drain");
-    require(!control->renew(1, deadline) && control->renew(2, deadline), "renew");
-    source.validate_binding(source.file, 2);
-    compare(input.expected.bytes - sizeof(data));
-    require(control->drain_to_terminal(), "final drain");
-    const auto stats = reader->ledger_after_drain();
-    require(stats.submissions == 3 && stats.terminal_operations == 3 && stats.commits == 3 &&
-                stats.committed_bytes == 3 * sizeof(data) && !stats.first_native_error,
-            "ledger");
     reader.reset();
     source = {};
     control.reset();
