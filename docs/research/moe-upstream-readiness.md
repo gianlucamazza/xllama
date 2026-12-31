@@ -174,8 +174,12 @@ after drain. Both models completed both turns at both cache sizes. No native
 abort was observed. The [8B trace and replay](evidence/2026-12-31-moe-prefix-series-s/README.md)
 found the first different greedy choice at turn 2, step 90. The Xbox logits
 were identical across cache sizes with and without the intervening Stop.
-Linux logits already differed on the first row. Compare intermediate
-activations and expert routing before attributing the difference to a kernel.
+Linux logits already differed on the first row. The [layer trace and Linux controls](evidence/2026-12-31-moe-layers-series-s/README.md)
+located the first measured difference at block 0's Q4_K input projection.
+Separate tiled AVX2 arithmetic and disabling LLAMAFILE on Linux reproduced
+the ordered prefill routes, first output row and greedy IDs on this fixture.
+The first remaining output difference is turn 1 step 10. Check decode state
+and intermediate activations before extending this result to other inputs.
 
 **P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),

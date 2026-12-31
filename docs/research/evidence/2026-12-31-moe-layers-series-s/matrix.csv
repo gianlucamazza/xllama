@@ -1,0 +1,5 @@
+linux_arm,first_different_record,first_different_name,reordered,changed_set,same_order,max_abs_logits,rmse_logits
+linux,6,model.layers.{}.conv.in_proj-0,36,36,286,2.07876253,0.459294836
+no_llamafile,6,model.layers.{}.conv.in_proj-0,36,38,284,2.0844667,0.702514315
+separate,22,ffn_moe_logits-2,27,22,309,1.60096323,0.437395693
+both,31,ffn_moe_probs_biased-4,0,0,358,0,0
