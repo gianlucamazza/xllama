@@ -203,3 +203,99 @@ def score(kind: str, expected: str, others: Sequence[str], answer: str,
     words = set(re.findall(r"\w+", _fold(answer)))
     confused = any(_fold(o) in words for o in others)
     return _fold(expected) in words and not confused, confused
+
+
+def bootstrap_interval(by_text: list[tuple[int, int]], seed: int,
+                       draws: int = 10000) -> tuple[float, float]:
+    """95 % interval of the recall, resampling whole (correct, asked) texts."""
+    rng = random.Random(seed)
+    means = []
+    for _ in range(draws):
+        sample = rng.choices(by_text, k=len(by_text))
+        means.append(sum(c for c, _ in sample) / sum(n for _, n in sample))
+    means.sort()
+    return means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
+
+
+def summarize(rows: list[dict], spec: dict) -> dict:
+    """Verdict and counts of one model, thinking mode and window.
+
+    |rows| may also hold the model's control rows: they are reported, and only
+    long literal answers decide.
+    """
+    # One result per question: a retry that worked replaces the failed attempt.
+    best: dict[tuple, dict] = {}
+    for r in rows:
+        key = (r["condition"], r["arm"], r["fact_id"])
+        if key not in best or best[key]["status"] != "ok":
+            best[key] = r
+    answered = [r for r in best.values() if r["status"] == "ok"]
+    long = [r for r in answered if r["condition"] == "long"]
+
+    def pick(arm: str, kind: str) -> dict[str, dict]:
+        return {r["fact_id"]: r for r in long if r["arm"] == arm and r["kind"] == kind}
+
+    def tally(group: list[dict]) -> dict:
+        return {"correct": sum(r["correct"] for r in group),
+                "confused": sum(r["confused"] for r in group), "asked": len(group)}
+
+    def per_depth(group: dict[str, dict]) -> list[int]:
+        return [sum(r["correct"] for r in group.values() if r["depth"] == d)
+                for d in spec["depths"]]
+
+    def passes(group: dict[str, dict]) -> bool:
+        return (sum(r["correct"] for r in group.values()) >= spec["pass"]["literal_correct"]
+                and min(per_depth(group)) >= spec["pass"]["per_depth_correct"])
+
+    asked = spec["texts"] * len(spec["depths"])
+    arm = "served" if any(r["arm"] == "served" for r in long) else "reused"
+    decided, cold = pick(arm, "literal"), pick("cold", "literal")
+    changed = sum(cold[i]["correct"] != decided[i]["correct"] for i in cold if i in decided)
+    if len(decided) < asked:
+        verdict = "incomplete"
+    elif not passes(decided):
+        verdict = "fail"
+    elif arm == "served":
+        verdict = "pass"
+    elif len(cold) == asked:
+        decided = cold
+        verdict = "pass" if passes(cold) else "fail"
+    elif len(cold) < spec["cold_texts"]:
+        verdict = "incomplete"
+    else:
+        verdict = "needs-cold" if changed else "pass"
+
+    by_text: dict[int, list[int]] = {}
+    for r in decided.values():
+        n = by_text.setdefault(r["text"], [0, 0])
+        n[0] += r["correct"]
+        n[1] += 1
+    indirect = tally(list(pick(arm, "indirect").values()))
+    controls = {}
+    for condition in ("short", "absent", "single"):
+        group = [r for r in answered if r["condition"] == condition]
+        if group:
+            controls[condition] = {k: tally([r for r in group if r["kind"] == k])
+                                   for k in ("literal", "indirect")}
+    return {
+        "verdict": verdict,
+        "literal": sum(r["correct"] for r in decided.values()),
+        "asked": len(decided),
+        "per_depth": per_depth(decided),
+        "indirect": {"correct": indirect["correct"], "asked": indirect["asked"]},
+        "confused": sum(r["confused"] for r in decided.values()),
+        "interval": (bootstrap_interval([tuple(n) for n in by_text.values()], spec["seed"])
+                     if by_text else None),
+        "cold_changed": changed,
+        "controls": controls,
+    }
+
+
+def useful_context(cells: dict[int, dict], windows: list[int]) -> int | None:
+    """The largest window that passes together with every smaller tested one."""
+    best = None
+    for n_ctx in sorted(windows):
+        if cells.get(n_ctx, {}).get("verdict") != "pass":
+            break
+        best = n_ctx
+    return best

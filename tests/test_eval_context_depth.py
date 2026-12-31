@@ -158,5 +158,100 @@ class ScoreTests(unittest.TestCase):
                 self.assertEqual(CD.score(kind, expected, others[kind], answer, finish), want)
 
 
+
+def cell_rows(wrong=(), arm="reused", kind="literal", texts=range(20), depths=range(5), **more):
+    """One ok row per text and depth; |wrong| holds the (text, depth index) that failed."""
+    return [dict(model="m", thinking="off", n_ctx=2048, condition="long", arm=arm, text=t,
+                 fact_id=f"t{t:02d}-d{d}-{kind}", kind=kind, depth=SPEC["depths"][d], status="ok",
+                 correct=(t, d) not in wrong, confused=False, **more)
+            for t in texts for d in depths]
+
+
+def cold_check(wrong=()):
+    return [r for t in range(10) for r in cell_rows(wrong, "cold", texts=[t], depths=[t % 5])]
+
+
+WRONG_20 = {(t, d) for t in range(4) for d in range(5)}  # 80 correct, 16 per depth
+
+
+class DecisionTests(unittest.TestCase):
+    def verdict(self, rows):
+        return CD.summarize(rows, SPEC)["verdict"]
+
+    def test_threshold(self):
+        same = cold_check(WRONG_20)
+        s = CD.summarize(cell_rows(WRONG_20) + same, SPEC)
+        self.assertEqual((s["verdict"], s["literal"], s["per_depth"]), ("pass", 80, [16] * 5))
+        self.assertEqual(self.verdict(cell_rows(WRONG_20 | {(19, 0)}) + same), "fail")
+
+    def test_one_weak_depth_fails(self):
+        self.assertEqual(self.verdict(cell_rows({(t, 2) for t in range(9)}) + cold_check()), "fail")
+        weak = {(t, 2) for t in range(8)}
+        self.assertEqual(self.verdict(cell_rows(weak) + cold_check(weak)), "pass")
+
+    def test_missing_answer_is_incomplete(self):
+        rows = cell_rows()
+        rows[7].update(status="error", correct=False)
+        self.assertEqual(self.verdict(rows + cold_check()), "incomplete")
+        self.assertEqual(self.verdict(cell_rows()[1:] + cold_check()), "incomplete")
+        self.assertEqual(self.verdict([]), "incomplete")
+
+    def test_error_then_ok_counts_once(self):
+        rows = cell_rows()
+        failed = dict(rows[7], status="error", correct=False)
+        s = CD.summarize([failed] + rows + cold_check(), SPEC)
+        self.assertEqual((s["verdict"], s["literal"]), ("pass", 100))
+
+    def test_cold_check(self):
+        s = CD.summarize(cell_rows() + cold_check({(3, 3)}), SPEC)
+        self.assertEqual((s["verdict"], s["cold_changed"]), ("needs-cold", 1))
+        self.assertEqual(self.verdict(cell_rows() + cold_check()[:9]), "incomplete")
+
+    def test_full_cold_score_replaces_the_reused_one(self):
+        nineteen = WRONG_20 - {(0, 0)}
+        s = CD.summarize(cell_rows() + cell_rows(nineteen, "cold"), SPEC)
+        self.assertEqual((s["verdict"], s["literal"]), ("pass", 81))
+        rows = cell_rows() + cell_rows(WRONG_20 | {(19, 0)}, "cold")
+        self.assertEqual(self.verdict(rows), "fail")
+
+    def test_failing_cell_stays_failed(self):
+        rows = cell_rows(WRONG_20 | {(19, 0)}) + cold_check()
+        self.assertEqual(self.verdict(rows), "fail")
+
+    def test_served_rows_need_no_cold_check(self):
+        self.assertEqual(self.verdict(cell_rows(arm="served")), "pass")
+
+    def test_indirect_never_blocks(self):
+        everything = {(t, d) for t in range(20) for d in range(5)}
+        s = CD.summarize(cell_rows() + cold_check() + cell_rows(everything, kind="indirect"), SPEC)
+        self.assertEqual((s["verdict"], s["indirect"]), ("pass", {"correct": 0, "asked": 100}))
+
+    def test_controls_are_reported_and_do_not_decide(self):
+        short = [dict(r, condition="short", correct=False, confused=True) for r in cell_rows()]
+        s = CD.summarize(cell_rows() + cold_check() + short, SPEC)
+        self.assertEqual(s["verdict"], "pass")
+        self.assertEqual(s["controls"]["short"]["literal"],
+                         {"correct": 0, "confused": 100, "asked": 100})
+        self.assertEqual(s["confused"], 0)
+
+    def test_useful_context_needs_every_smaller_window(self):
+        def useful(*verdicts):
+            windows = [2048, 4096, 8192]
+            return CD.useful_context({w: {"verdict": v} for w, v in zip(windows, verdicts)}, windows)
+        self.assertEqual(useful("pass", "fail", "pass"), 2048)
+        self.assertEqual(useful("pass", "pass", "pass"), 8192)
+        self.assertIsNone(useful("fail", "pass", "pass"))
+        self.assertEqual(useful("pass", "needs-cold", "pass"), 2048)
+        self.assertEqual(useful("pass", "incomplete", "pass"), 2048)
+        self.assertEqual(useful("pass"), 2048)
+
+    def test_bootstrap_is_seeded_and_resamples_texts(self):
+        mixed = [(5, 5)] * 10 + [(0, 5)] * 10
+        low, high = CD.bootstrap_interval(mixed, 1)
+        self.assertEqual((low, high), CD.bootstrap_interval(mixed, 1))
+        self.assertGreater(high - low, 0.3)
+        self.assertEqual(CD.bootstrap_interval([(5, 5)] * 20, 1), (1.0, 1.0))
+
+
 if __name__ == "__main__":
     unittest.main()
