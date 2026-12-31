@@ -15,7 +15,7 @@ struct LayerTrace {
     int outputs = 0;
     size_t bytes = 0;
     bool failed = false;
-    bool decode = false;
+    int decode_steps = 0;
 
     static bool eval(ggml_tensor* t, bool ask, void* data) noexcept {
         auto& self = *static_cast<LayerTrace*>(data);
@@ -26,10 +26,10 @@ struct LayerTrace {
         if (ask) {
             if (self.failed || name.empty() || name.find(' ') != std::string_view::npos)
                 return false;
-            // Keep the first eight vocabulary rows as controls. The following
+            // Keep the early vocabulary rows as controls. The last
             // two graphs include the recurrent inputs and intermediate products.
-            if (self.decode) {
-                if (self.outputs < 8)
+            if (self.decode_steps) {
+                if (self.outputs < self.decode_steps - 2)
                     return output;
                 return router ||
                        (t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) > 0);
@@ -41,7 +41,7 @@ struct LayerTrace {
         }
         try {
             const size_t size = ggml_nbytes(t);
-            const size_t limit = (self.decode ? 96u : 32u) * 1024 * 1024;
+            const size_t limit = (self.decode_steps ? 96u : 32u) * 1024 * 1024;
             if (t->type != (router ? GGML_TYPE_I32 : GGML_TYPE_F32) || !ggml_is_contiguous(t) ||
                 !t->data || !t->buffer || !ggml_backend_buffer_is_host(t->buffer) || size == 0 ||
                 size > limit - self.bytes) {
@@ -66,8 +66,8 @@ struct LayerTrace {
 
     bool finish() {
         file.close();
-        const int graphs = decode ? 2 : 1;
+        const int graphs = decode_steps ? 2 : 1;
         return !failed && file.good() && layers == 24 * graphs && routers == 22 * graphs &&
-               outputs == (decode ? 10 : 1);
+               outputs == (decode_steps ? decode_steps : 1);
     }
 };

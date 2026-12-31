@@ -271,7 +271,7 @@ uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Re
     return after.committed_bytes - before.committed_bytes;
 }
 
-enum class CpuMode { Smoke, Turns, Trace, Control, Layers, Decode, Stop, LowMemory };
+enum class CpuMode { Smoke, Turns, Trace, Control, Layers, Decode, LateDecode, Stop, LowMemory };
 
 // Only armed for a recovery fixture. Poll on the graph coordinator, after
 // expert work has begun, without inspecting cache counters on a live graph.
@@ -305,7 +305,8 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
                       const xllama::StreamedJob& job, Clock::time_point* requested = nullptr,
                       bool abort_decode = false) {
     using Memory = winrt::Windows::System::MemoryManager;
-    const bool layers = mode == CpuMode::Layers || mode == CpuMode::Decode;
+    const bool layers =
+        mode == CpuMode::Layers || mode == CpuMode::Decode || mode == CpuMode::LateDecode;
     const bool aborting = mode == CpuMode::Stop || mode == CpuMode::LowMemory;
     const bool turns = mode != CpuMode::Smoke && !layers && !aborting;
     const bool trace = mode == CpuMode::Trace || mode == CpuMode::Control;
@@ -340,7 +341,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     xllama::LlamaModelPtr model;
     GraphAbort abort{pressure, *source.control, mode};
     LayerTrace capture;
-    capture.decode = mode == CpuMode::Decode;
+    capture.decode_steps = mode == CpuMode::LateDecode ? 58 : mode == CpuMode::Decode ? 10 : 0;
     xllama::LlamaContextPtr ctx;
     ReaderDrain drain{source.control};
     stream =
@@ -459,9 +460,9 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
         require(tokens.size() == 17 && vocab == 128000, "layer fixture");
         auto next = decode(tokens);
         require(next == 124901, "first token");
-        if (capture.decode) {
+        if (capture.decode_steps) {
             ids << " generated=" << next;
-            for (int step = 2; step <= 10; ++step) {
+            for (int step = 2; step <= capture.decode_steps; ++step) {
                 next = decode({next});
                 ids << ',' << next;
             }
@@ -670,6 +671,8 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
                         mode = CpuMode::Turns;
                     else if (std::string(input.profile) == "8b" && profile == "decode-" + suffix)
                         mode = CpuMode::Decode;
+                    else if (std::string(input.profile) == "8b" && profile == "late-" + suffix)
+                        mode = CpuMode::LateDecode;
                     else if (std::string(input.profile) == "8b" && profile == "layers-" + suffix)
                         mode = CpuMode::Layers;
                     else if (std::string(input.profile) == "8b" && profile == "trace-" + suffix)
