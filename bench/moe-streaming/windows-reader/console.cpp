@@ -14,10 +14,13 @@
 #include "xllama/moe_expert_stream.h"
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
+#include "xllama/reasoning_budget.h"
+#include "xllama/streamed_job.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <random>
+#include <thread>
 #include <vector>
 #include <winrt/Windows.System.h>
 
@@ -182,15 +185,105 @@ struct Drain {
         return done;
     }
     ~Drain() {
-        if (!done && !finish())
-            xllama::log_output("[moe-reader] unresolved I/O, exiting probe process\n");
+        if (!finish()) {
+            xllama::log_output("[moe-reader] waiting for terminal I/O\n");
+            while (!finish())
+                std::this_thread::yield();
+        }
     }
 };
 
-std::string cpu_probe(const Input& input, size_t slots) {
+// Fixed ChatML fixtures on the two pinned tokenizers. For 24B prefill the same
+// reasoning close used for a zero budget, then let the model end each turn.
+std::vector<llama_token> turn_input(const llama_vocab* vocab, bool first, llama_token previous,
+                                    bool close) {
+    std::string text = first ? "" : "\n";
+    text += "<|im_start|>user\n";
+    text += first ? "Reply with only the digit 7." : "Repeat the digit.";
+    text += "<|im_end|>\n<|im_start|>assistant\n";
+    if (close) {
+        text += "<think>";
+        text += xllama::reasoning_budget_close_text();
+        text += "\n\n";
+    }
+    std::vector<llama_token> tokens(63);
+    const int count = llama_tokenize(vocab, text.data(), static_cast<int>(text.size()),
+                                     tokens.data(), 63, first, true);
+    require(count > 0 && count <= 63, "turn tokenization");
+    tokens.resize(count);
+    if (!first)
+        tokens.insert(tokens.begin(), previous);
+    return tokens;
+}
+
+// Race a targeted Stop with a staged read between two clean graph boundaries.
+// Distinguish a stop before submission, a completed transfer and a real cancel.
+uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Drain& drain,
+                        Clock::time_point deadline, std::ostringstream& facts) {
+    auto control = source.control;
+    require(drain.finish() && control->renew(2, deadline), "stop turn");
+    drain.done = false;
+    source.validate_binding(source.file, 2);
+    const auto before = reader.ledger_after_drain();
+    std::vector<unsigned char> data(xllama::staged::stage_limit, 0xa5);
+    std::atomic_bool started{false};
+    std::thread stopper([&] {
+        while (!started.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        const auto until = Clock::now() + std::chrono::microseconds(50);
+        while (Clock::now() < until)
+            std::this_thread::yield();
+        control->request_stop(2);
+    });
+    bool stopped = false;
+    try {
+        started.store(true, std::memory_order_release);
+        require(reader.read(0, data.data(), data.size()) == data.size(), "stop read size");
+    } catch (const StoppedRead&) {
+        stopped = true;
+    } catch (...) {
+        stopper.join();
+        throw;
+    }
+    stopper.join();
+    require(drain.finish(), "stop terminal");
+    source.validate_terminal(source.file, 2);
+    const auto after = reader.ledger_after_drain();
+    require(after.submissions == after.terminal_operations, "stop ledger");
+    if (stopped)
+        require(std::all_of(data.begin(), data.end(), [](unsigned char b) { return b == 0xa5; }) &&
+                    after.commits == before.commits,
+                "cancelled bytes");
+    unsigned char sentinel = 0xa5;
+    bool refused = false;
+    try {
+        reader.read(0, &sentinel, 1);
+    } catch (const StoppedRead&) {
+        refused = true;
+    }
+    require(refused && sentinel == 0xa5 && drain.finish(), "late read");
+    require(
+        reader.cause_after_drain() == Cause::stopped &&
+            (!after.first_native_error || (after.first_native_error == ERROR_OPERATION_ABORTED &&
+                                           after.cancellations > before.cancellations)),
+        "stop cause");
+    require(!control->renew(2, deadline) && control->renew(3, deadline), "next turn");
+    drain.done = false;
+    control->request_stop(2);
+    source.validate_binding(source.file, 3);
+    facts << " stop_submitted=" << (after.submissions - before.submissions)
+          << " stop_committed=" << (after.commits - before.commits)
+          << " cancels=" << (after.cancellations - before.cancellations)
+          << " stop_error=" << after.first_native_error;
+    return after.committed_bytes - before.committed_bytes;
+}
+
+std::string cpu_probe(const Input& input, size_t slots, bool turns,
+                      const xllama::StreamedJob& job) {
     using Memory = winrt::Windows::System::MemoryManager;
-    Pressure pressure{Clock::now() + std::chrono::minutes(5)};
-    require(!pressure.stop() && !input.prompt.empty() && input.expected_ids.size() == 3,
+    Pressure pressure{Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
+    require(job.current() && !pressure.stop() && !input.prompt.empty() &&
+                input.expected_ids.size() == 3,
             "CPU admission");
     llama_backend_init();
     const auto path = std::filesystem::u8path(xllama::resolve_local_path(input.path)).wstring();
@@ -215,8 +308,11 @@ std::string cpu_probe(const Input& input, size_t slots) {
     m.metadata = 256 * mib;
     m.staging = xllama::staged::stage_limit;
     auto reader = source.make_reader(static_cast<size_t>(m.staging));
+    std::unique_ptr<xllama::MoeExpertStream> stream;
+    xllama::LlamaModelPtr model;
+    xllama::LlamaContextPtr ctx;
     Drain drain{source.control};
-    auto stream =
+    stream =
         xllama::MoeExpertStream::open_held(std::shared_ptr<FILE>(source.file_anchor, source.file),
                                            reader, input.expected.bytes, options);
     const auto& plan = stream->plan();
@@ -232,7 +328,8 @@ std::string cpu_probe(const Input& input, size_t slots) {
     params.use_extra_bufts = false;
     params.tensor_buft_overrides = stream->tensor_overrides();
     source.validate_binding(source.file, 1);
-    xllama::LlamaModelPtr model(stream->load_held_model(params));
+    require(job.current(), "stale selection");
+    model.reset(stream->load_held_model(params));
     require(model && !pressure.stop(), "CPU model");
     stream->check_bound();
     auto cp = llama_context_default_params();
@@ -243,16 +340,16 @@ std::string cpu_probe(const Input& input, size_t slots) {
     cp.offload_kqv = false;
     cp.abort_callback = [](void* data) { return static_cast<Pressure*>(data)->stop(); };
     cp.abort_callback_data = &pressure;
-    xllama::LlamaContextPtr ctx(llama_init_from_model(model.get(), cp));
+    ctx.reset(llama_init_from_model(model.get(), cp));
     require(ctx && !pressure.stop() && llama_n_threads(ctx.get()) == 4 &&
                 llama_n_threads_batch(ctx.get()) == 4,
             "CPU context");
     const int vocab = llama_vocab_n_tokens(llama_model_get_vocab(model.get()));
     require(vocab > 0, "missing vocabulary");
-    auto tokens = input.prompt;
-    std::ostringstream ids;
-    for (const auto expected : input.expected_ids) {
-        source.validate_binding(source.file, 1);
+    uint64_t turn = 1;
+    auto decode = [&](const std::vector<llama_token>& tokens) {
+        require(job.current(), "selection changed");
+        source.validate_binding(source.file, turn);
         xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx.get()));
         require(batch && xllama::batch_add_tokens(batch.get(), tokens.data(),
                                                   static_cast<int>(tokens.size()),
@@ -265,26 +362,69 @@ std::string cpu_probe(const Input& input, size_t slots) {
         const auto* row = llama_get_logits_ith(ctx.get(), -1);
         require(row && std::all_of(row, row + vocab, [](float v) { return std::isfinite(v); }),
                 "nonfinite logits");
-        const auto next = static_cast<llama_token>(std::max_element(row, row + vocab) - row);
-        require(next == expected, "greedy token mismatch");
-        ids << ' ' << next;
-        tokens.assign(1, next);
+        return static_cast<llama_token>(std::max_element(row, row + vocab) - row);
+    };
+    std::ostringstream ids;
+    uint64_t extra = 0;
+    if (turns) {
+        const auto* vocabulary = llama_model_get_vocab(model.get());
+        const bool close = std::string(input.profile) == "24b";
+        llama_token last = LLAMA_TOKEN_NULL;
+        for (int i = 1; i <= 2; ++i) {
+            auto tokens = turn_input(vocabulary, i == 1, last, close);
+            int generated = 0;
+            // Pinned tokenizers: after </think> expect LF, 7 and <|im_end|>.
+            // The 24B fixture already includes the close and whitespace.
+            const llama_token answer[] = {207, 31, 124900};
+            int visible = close ? 1 : -1;
+            do {
+                require(++generated <= 190, "turn limit");
+                last = decode(tokens);
+                if (visible >= 0) {
+                    require(visible < 3 && last == answer[visible], "turn answer");
+                    ++visible;
+                } else if (last == 124902)
+                    visible = 0;
+                if (llama_vocab_is_eog(vocabulary, last)) {
+                    require(visible == 3, "early turn end");
+                    break;
+                }
+                tokens.assign(1, last);
+            } while (true);
+            ids << " turn" << i << "_tokens=" << generated;
+            if (i == 1) {
+                extra = interrupt_read(source, *reader, drain, pressure.deadline, ids);
+                turn = 3;
+            }
+        }
+        ids << " eog=2";
+    } else {
+        auto tokens = input.prompt;
+        for (const auto expected : input.expected_ids) {
+            const auto next = decode(tokens);
+            require(next == expected, "greedy token mismatch");
+            ids << ' ' << next;
+            tokens.assign(1, next);
+        }
     }
     const auto counters = stream->counters();
-    require(drain.finish() && !pressure.stop(), "CPU terminal");
-    source.validate_terminal(source.file, 1);
+    require(drain.finish() && !pressure.stop() && job.current(), "CPU terminal");
+    source.validate_terminal(source.file, turn);
     const auto ledger = reader->ledger_after_drain();
     require(counters.requests && counters.logical_read_bytes &&
-                counters.logical_read_bytes == ledger.committed_bytes &&
-                ledger.submissions == ledger.terminal_operations && !ledger.first_native_error,
+                counters.logical_read_bytes + extra == ledger.committed_bytes &&
+                ledger.submissions == ledger.terminal_operations &&
+                (!ledger.first_native_error ||
+                 (turns && ledger.first_native_error == ERROR_OPERATION_ABORTED &&
+                  ledger.cancellations)),
             "CPU read ledger");
     std::ostringstream result;
-    result << "PASS profile=cpu-" << input.profile << "-" << slots
+    result << (turns ? "PASS profile=turns-" : "PASS profile=cpu-") << input.profile << "-" << slots
            << " bytes=" << input.expected.bytes << " projected=" << *plan.projected_bytes
            << " quota=" << m.app_quota << " sampled_usage=" << pressure.peak
            << " cache_bytes=" << plan.cache_bytes << " requests=" << counters.requests
            << " hits=" << counters.hits << " logical_bytes=" << counters.logical_read_bytes
-           << " tokens=" << ids.str() << "\n";
+           << (turns ? "" : " tokens=") << ids.str() << "\n";
     return result.str();
 }
 
@@ -351,7 +491,7 @@ std::string probe(const Input& input) {
 }
 } // namespace
 
-void run_held_reader_probe(const std::string& profile) noexcept {
+void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& writers) noexcept {
     try {
         std::string line = "FAIL invalid profile\n";
         if (profile == "gpu-experts")
@@ -360,10 +500,18 @@ void run_held_reader_probe(const std::string& profile) noexcept {
             if (profile == input.profile)
                 line = probe(input);
             if (!input.prompt.empty()) {
-                for (const size_t slots : {2u, 512u})
-                    if (profile ==
-                        "cpu-" + std::string(input.profile) + "-" + std::to_string(slots))
-                        line = cpu_probe(input, slots);
+                for (const size_t slots : {2u, 512u}) {
+                    const auto suffix = std::string(input.profile) + "-" + std::to_string(slots);
+                    const bool turns = profile == "turns-" + suffix;
+                    if (turns || profile == "cpu-" + suffix) {
+                        auto& hub = xllama::session_hub();
+                        xllama::StreamedJob job(hub, xllama::process_compute_job_admission(),
+                                                writers, hub.model_selection.begin());
+                        require(job.current(), "CPU slot busy");
+                        line = cpu_probe(input, slots, turns, job);
+                        require(job.current(), "selection changed");
+                    }
+                }
             }
         }
         xllama::log_output("[moe-reader] " + line);

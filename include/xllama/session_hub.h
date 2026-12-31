@@ -100,6 +100,11 @@ struct SessionHub {
     // GUI reuse takes an API-loaded one over (session_residency.h).
     Session* ensure_locked(const std::string& model_id, const SessionParams& sp,
                            std::string* err = nullptr, SessionOwner owner = SessionOwner::Gui) {
+        if (streamed_job_) {
+            if (err)
+                *err = "streamed job busy";
+            return nullptr;
+        }
         // Reuse only the same load (ADR 0007): another adapter, context or
         // GPU-layer split is a different model in RAM, so it reloads like a
         // model switch. Matching the id alone let the first surface's load
@@ -153,6 +158,10 @@ struct SessionHub {
             ++generation;
         }
     }
+
+  private:
+    friend class StreamedJob;
+    bool streamed_job_ = false; // under mtx, reserved even while teardown waits outside mtx
 };
 
 // The process-wide hub (defined in session.cpp).

@@ -42,7 +42,7 @@
 // diffusion experiment in App::OnLaunched.
 static std::wstring flag_path_if_present(const wchar_t* name);
         #ifdef XLLAMA_READER_PROBE
-void run_held_reader_probe(const std::string& profile) noexcept;
+void run_held_reader_probe(const std::string& profile, ::xllama::ModelWriteGate& writers) noexcept;
         #endif
 // The operator-declared hardware a probe flag holds (#1022), read before the
 // flag is consumed. An unreadable or invalid flag gives "": the rows then say
@@ -557,7 +557,10 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             if (_wremove(reader_flag.c_str()) != 0)
                 return 1;
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
-                [profile] { run_held_reader_probe(profile); }, "moe-reader"));
+                [profile] {
+                    run_held_reader_probe(profile, ::xllama::ModelDownloader::WriterGate());
+                },
+                "moe-reader"));
             return 0;
         }
         #endif
