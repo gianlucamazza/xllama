@@ -12,7 +12,8 @@ from __future__ import annotations
 import json
 import random
 import re
-from collections.abc import Callable
+import unicodedata
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -180,3 +181,25 @@ def build_document(spec: dict, prompt: dict, sentences: list[str], facts: list[F
         if check_depth and abs(actual[f.id] - f.depth) > spec["depth_tolerance"]:
             raise EvalError(f"{f.id}: depth {actual[f.id]:.3f}, target {f.depth}")
     return Document(text, tokens, actual)
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def score(kind: str, expected: str, others: Sequence[str], answer: str,
+          finish: str) -> tuple[bool, bool]:
+    """(correct, confused) for an answer without its reasoning.
+
+    Correct: the expected value is the only one given. Confused: the answer
+    gives another fact's value. A reply cut by the limit is neither.
+    """
+    if finish != "stop":
+        return False, False
+    if kind == "literal":
+        found = {n.replace(",", "") for n in
+                 re.findall(r"(?<![\d,])(?:\d{6}|\d{3},\d{3})(?!\d|,\d)", answer)}
+        return found == {expected}, bool(found & set(others))
+    words = set(re.findall(r"\w+", _fold(answer)))
+    confused = any(_fold(o) in words for o in others)
+    return _fold(expected) in words and not confused, confused

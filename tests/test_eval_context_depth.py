@@ -133,5 +133,30 @@ class TextTests(unittest.TestCase):
             CD.build_document(SPEC, CHATML, sentences(20), CD.facts_for(SPEC, 3), 1797, COUNT)
 
 
+
+class ScoreTests(unittest.TestCase):
+    CASES = [
+        ("literal", "984793", "984793", "stop", (True, False)),
+        ("literal", "984793", "The access code for the Ostrava archive is 984793.", "stop",
+         (True, False)),
+        ("literal", "984793", "984,793", "stop", (True, False)),
+        ("literal", "984793", "9847930", "stop", (False, False)),
+        ("literal", "984793", "386739", "stop", (False, True)),
+        ("literal", "984793", "984793 or 386739", "stop", (False, True)),
+        ("literal", "984793", "984793", "length", (False, False)),
+        ("literal", "984793", "", "stop", (False, False)),
+        ("indirect", "Marta", "marta.", "stop", (True, False)),
+        ("indirect", "Marta", "Martava", "stop", (False, False)),
+        ("indirect", "Marta", "Marta and Jonas", "stop", (False, True)),
+        ("indirect", "Zo\u00eb", "Zoe\u0308", "stop", (True, False)),
+    ]
+
+    def test_score(self):
+        others = {"literal": ("386739", "111222"), "indirect": ("Jonas", "Elena")}
+        for kind, expected, answer, finish, want in self.CASES:
+            with self.subTest(answer=answer, finish=finish):
+                self.assertEqual(CD.score(kind, expected, others[kind], answer, finish), want)
+
+
 if __name__ == "__main__":
     unittest.main()
