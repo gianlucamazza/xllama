@@ -159,3 +159,27 @@ Compare the prompt and all preceding generated IDs before comparing
 logits. The first differing greedy choice still uses a shared prefix.
 Later rows need a replay with the same input IDs. These instrumented runs
 are unsuitable for speed measurements.
+
+## 8B first prefill
+
+Run `layers-8b-2` and `layers-8b-512` with the same manual package and
+checkpoint. Each evaluates only the first 17-token batch of the prefix
+comparison. The CPU scheduler callback records initial activations through
+the first block, each block output, router logits, biased scores, sorted
+expert indices and the output vocabulary row. The first four indices of
+each argsort row select the experts. The final block processes only the
+last token. The payload is capped at 32 MiB.
+
+Fetch `moe-reader.layers` alongside the successful receipt after exit.
+Each record has one ASCII line with space-separated name, operation, type
+(`f32` or `i32`) and four ggml extents, followed immediately by the product
+of those extents in little-endian 32-bit values. The first dimension varies
+fastest. Preserve order and duplicate names. Remove the outputs before the
+next launch. Reject missing or truncated records and failed runs.
+
+The callback splits graph execution. Before interpreting the trace, compare
+the prompt IDs and the entire `result_output` row against row one of the
+same platform's uninstrumented graph. Reject a mismatch. For Linux,
+attach [the same callback](layer-trace.h) to the context before creation,
+keep its state alive past context destruction and call `finish()` after the
+single decode. Compare resident and streamed arms independently.
