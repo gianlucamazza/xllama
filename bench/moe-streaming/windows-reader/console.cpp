@@ -25,6 +25,7 @@
 #include <winrt/Windows.System.h>
 
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 
 namespace {
@@ -278,9 +279,13 @@ uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Dr
     return after.committed_bytes - before.committed_bytes;
 }
 
-std::string cpu_probe(const Input& input, size_t slots, bool turns,
+enum class CpuMode { Smoke, Turns, Trace, Control };
+
+std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std::string& profile,
                       const xllama::StreamedJob& job) {
     using Memory = winrt::Windows::System::MemoryManager;
+    const bool turns = mode != CpuMode::Smoke;
+    const bool trace = mode == CpuMode::Trace || mode == CpuMode::Control;
     Pressure pressure{Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
     require(job.current() && !pressure.stop() && !input.prompt.empty() &&
                 input.expected_ids.size() == 3,
@@ -346,6 +351,16 @@ std::string cpu_probe(const Input& input, size_t slots, bool turns,
             "CPU context");
     const int vocab = llama_vocab_n_tokens(llama_model_get_vocab(model.get()));
     require(vocab > 0, "missing vocabulary");
+    // Fixed prompts only. Stream one row at a time to keep the memory bound
+    // independent of reply length. Only a completed receipt validates the file.
+    std::ofstream rows;
+    std::ostringstream trace_ids;
+    if (trace) {
+        require(vocab == 128000, "trace vocabulary");
+        rows.open(std::filesystem::u8path(xllama::resolve_local_path("moe-reader.f32")),
+                  std::ios::binary | std::ios::trunc);
+        require(rows.good(), "trace open");
+    }
     uint64_t turn = 1;
     auto decode = [&](const std::vector<llama_token>& tokens) {
         require(job.current(), "selection changed");
@@ -362,7 +377,14 @@ std::string cpu_probe(const Input& input, size_t slots, bool turns,
         const auto* row = llama_get_logits_ith(ctx.get(), -1);
         require(row && std::all_of(row, row + vocab, [](float v) { return std::isfinite(v); }),
                 "nonfinite logits");
-        return static_cast<llama_token>(std::max_element(row, row + vocab) - row);
+        const auto next = static_cast<llama_token>(std::max_element(row, row + vocab) - row);
+        if (trace) {
+            rows.write(reinterpret_cast<const char*>(row),
+                       static_cast<std::streamsize>(vocab) * sizeof(float));
+            require(rows.good(), "trace write");
+            trace_ids << ' ' << next;
+        }
+        return next;
     };
     std::ostringstream ids;
     uint64_t extra = 0;
@@ -372,6 +394,12 @@ std::string cpu_probe(const Input& input, size_t slots, bool turns,
         llama_token last = LLAMA_TOKEN_NULL;
         for (int i = 1; i <= 2; ++i) {
             auto tokens = turn_input(vocabulary, i == 1, last, close);
+            if (trace) {
+                trace_ids << "\nprompt" << i;
+                for (auto token : tokens)
+                    trace_ids << ' ' << token;
+                trace_ids << "\ngenerated" << i;
+            }
             int generated = 0;
             // Pinned tokenizers: after </think> expect LF, 7 and <|im_end|>.
             // The 24B fixture already includes the close and whitespace.
@@ -393,11 +421,22 @@ std::string cpu_probe(const Input& input, size_t slots, bool turns,
             } while (true);
             ids << " turn" << i << "_tokens=" << generated;
             if (i == 1) {
-                extra = interrupt_read(source, *reader, drain, pressure.deadline, ids);
+                if (mode == CpuMode::Control) {
+                    require(drain.finish() && source.control->renew(3, pressure.deadline),
+                            "control renewal");
+                    drain.done = false;
+                } else {
+                    extra = interrupt_read(source, *reader, drain, pressure.deadline, ids);
+                }
                 turn = 3;
             }
         }
         ids << " eog=2";
+        if (trace) {
+            rows.close();
+            require(rows.good(), "trace close");
+            ids << " vocab=" << vocab << trace_ids.str();
+        }
     } else {
         auto tokens = input.prompt;
         for (const auto expected : input.expected_ids) {
@@ -419,12 +458,12 @@ std::string cpu_probe(const Input& input, size_t slots, bool turns,
                   ledger.cancellations)),
             "CPU read ledger");
     std::ostringstream result;
-    result << (turns ? "PASS profile=turns-" : "PASS profile=cpu-") << input.profile << "-" << slots
-           << " bytes=" << input.expected.bytes << " projected=" << *plan.projected_bytes
-           << " quota=" << m.app_quota << " sampled_usage=" << pressure.peak
-           << " cache_bytes=" << plan.cache_bytes << " requests=" << counters.requests
-           << " hits=" << counters.hits << " logical_bytes=" << counters.logical_read_bytes
-           << (turns ? "" : " tokens=") << ids.str() << "\n";
+    result << "PASS profile=" << profile << " bytes=" << input.expected.bytes
+           << " projected=" << *plan.projected_bytes << " quota=" << m.app_quota
+           << " sampled_usage=" << pressure.peak << " cache_bytes=" << plan.cache_bytes
+           << " requests=" << counters.requests << " hits=" << counters.hits
+           << " logical_bytes=" << counters.logical_read_bytes << (turns ? "" : " tokens=")
+           << ids.str() << "\n";
     return result.str();
 }
 
@@ -502,19 +541,32 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
             if (!input.prompt.empty()) {
                 for (const size_t slots : {2u, 512u}) {
                     const auto suffix = std::string(input.profile) + "-" + std::to_string(slots);
-                    const bool turns = profile == "turns-" + suffix;
-                    if (turns || profile == "cpu-" + suffix) {
+                    CpuMode mode;
+                    if (profile == "cpu-" + suffix)
+                        mode = CpuMode::Smoke;
+                    else if (profile == "turns-" + suffix)
+                        mode = CpuMode::Turns;
+                    else if (std::string(input.profile) == "8b" && profile == "trace-" + suffix)
+                        mode = CpuMode::Trace;
+                    else if (std::string(input.profile) == "8b" && profile == "control-" + suffix)
+                        mode = CpuMode::Control;
+                    else
+                        continue;
+                    {
                         auto& hub = xllama::session_hub();
                         xllama::StreamedJob job(hub, xllama::process_compute_job_admission(),
                                                 writers, hub.model_selection.begin());
                         require(job.current(), "CPU slot busy");
-                        line = cpu_probe(input, slots, turns, job);
+                        line = cpu_probe(input, slots, mode, profile, job);
                         require(job.current(), "selection changed");
                     }
                 }
             }
         }
-        xllama::log_output("[moe-reader] " + line);
+        // Keep the ID arrays in the receipt only.
+        const auto start = line.find("\nprompt1 ");
+        xllama::log_output("[moe-reader] " +
+                           (start == std::string::npos ? line : line.substr(0, start + 1)));
         if (!xllama::write_local_receipt("moe-reader.txt", line, "done\n"))
             xllama::log_output("[moe-reader] receipt failed\n");
     } catch (const std::exception& e) {

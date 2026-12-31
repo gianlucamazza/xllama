@@ -138,3 +138,24 @@ A cancellation request alone does not establish an OS abort. The probe
 checks that a stopped read leaves the destination unchanged, drains before
 renewal, rejects the old turn and ignores a stale Stop after renewal.
 This does not exercise a GUI Stop during graph execution or idle residency.
+
+## 8B prefix comparison
+
+Use `trace-8b-2` or `trace-8b-512` for the two-turn protocol with the
+diagnostic Stop. The matching `control-8b-2` and `control-8b-512` profiles
+drain and renew directly, skipping the intervening read and Stop. These
+profiles accept only the fixed 8B fixture. Allow 200 MB for the trace.
+
+Remove previous probe outputs before launch. After a successful receipt
+and process exit, fetch `moe-reader.txt` and `moe-reader.f32` together.
+The four lines after the summary contain incremental prompt IDs and greedy
+IDs for each turn. The binary contains one little-endian float32 vocabulary
+row per generated ID in turn order, including both end tokens. Check the
+exact byte count, finite values and first maximum of every row. Discard
+partial files from failed runs. Remove both outputs and the done marker
+before another launch.
+
+Compare the prompt and all preceding generated IDs before comparing
+logits. The first differing greedy choice still uses a shared prefix.
+Later rows need a replay with the same input IDs. These instrumented runs
+are unsuitable for speed measurements.
