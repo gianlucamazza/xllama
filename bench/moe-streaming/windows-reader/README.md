@@ -183,3 +183,32 @@ same platform's uninstrumented graph. Reject a mismatch. For Linux,
 attach [the same callback](layer-trace.h) to the context before creation,
 keep its state alive past context destruction and call `finish()` after the
 single decode. Compare resident and streamed arms independently.
+
+## 8B decode and recovery
+
+Use the same manual package and 8B file. Run one profile per launch.
+
+- `decode-8b-2` and `decode-8b-512` start from the fixed first prompt and
+  generate ten greedy tokens. In `moe-reader.layers`, the first eight
+  `result_output` records are controls. For steps nine and ten the callback
+  also writes named contiguous float32 nodes without spaces in their names
+  and the expert rankings. The payload is capped at 96 MiB. Check the ten
+  complete output rows against the corresponding run without the callback.
+  Keep duplicate names in execution order. This captures recurrent inputs
+  visible to the graph, not a serialized cache.
+- `recover-8b` runs three independent opens in one process. It injects
+  Stop at the 350th CPU graph abort poll during prefill with two slots.
+  After teardown it opens with 512 slots and injects insufficient headroom
+  at the same poll by lowering the effective limit for that check. The
+  real quota check stays active. Both calls must return the native abort
+  status after expert reads, drain to terminal I/O and release the hub,
+  writer and compute permits. The stopped reader must reject another read.
+  A two-slot retry must pass the original three-token CPU smoke. This
+  profile writes only the text receipt and marker. Allow five minutes per
+  open. The receipt includes milliseconds from injection through slot
+  release and a sample of app memory after teardown.
+
+The recovery profile exercises the CPU abort callback and full retirement
+with deterministic faults. A user pressing Stop during pending I/O, an
+actual OS low-memory event and interactive idle ownership remain separate
+checks. A successful retry always uses a new graph and verified file.

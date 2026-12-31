@@ -67,6 +67,11 @@ writer permits across both test turns and the intervening Stop. This covers
 active ownership only. Idle residency, suspend and interactive switching
 remain open.
 
+The [manual recovery profile](../../bench/moe-streaming/windows-reader/README.md#8b-decode-and-recovery)
+retires the entire job on an injected graph abort. It releases the old slot
+after drain and destruction, then repeats admission and file verification
+on the same process. It never resumes the interrupted context.
+
 ## Verification before activation
 
 Exercise ordinary to streamed and streamed to ordinary replacement, same
