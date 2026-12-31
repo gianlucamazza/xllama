@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Logic of the context-depth recall eval (#816): texts, scoring and decision.
+
+Nothing here talks to a model. Token counts come from a function the caller
+passes, so the tests run without one. The command line is
+scripts/eval-context-depth.py; the design and the pass rule are in
+docs/superpowers/specs/2026-12-31-context-depth-eval-design.md.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from eval_datasets import EvalError, validate_datasets
+
+# Tokens of a string: special tokens parsed, BOS added where the model adds one.
+Count = Callable[[str], int]
+
+RESERVED_GENERATION_TOKENS = 250  # kReservedGenerationTokens, prompt_budget.h
+
+
+@dataclass(frozen=True)
+class Fact:
+    id: str
+    kind: str  # "literal" | "indirect"
+    depth: float
+    lead: bool  # comes first of the two facts at its depth
+    sentence: str
+    neutral: str  # replaces |sentence| in the absent control
+    question: str
+    expected: str
+    others: tuple[str, ...]  # the other answers of this kind in the same text
+
+
+@dataclass(frozen=True)
+class Document:
+    text: str
+    tokens: int
+    actual_depth: dict[str, float]  # by Fact.id
+
+
+def load_spec(path: Path) -> dict:
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    validate_datasets(spec["datasets"])
+    for key in ("pairs", "archives", "people"):
+        if len(spec[key]) < spec["texts"]:
+            raise EvalError(f"spec needs at least {spec['texts']} {key}")
+    for key, values in (("cities", [p["city"] for p in spec["pairs"]]),
+                        ("places", [p["place"] for p in spec["pairs"]]),
+                        ("archives", spec["archives"]), ("people", spec["people"])):
+        if len(set(values)) != len(values):
+            raise EvalError(f"spec repeats one of its {key}")
+    return spec
+
+
+def reply_reserve(n_ctx: int, n_predict: int) -> int:
+    """Tokens xllama keeps free for the reply (src/bridge/prompt_budget.cpp)."""
+    return max(n_predict, min(max(n_ctx // 2, 0), RESERVED_GENERATION_TOKENS)) + 1
+
+
+def prompt_budget(n_ctx: int, n_predict: int) -> int:
+    return n_ctx - reply_reserve(n_ctx, n_predict)
+
+
+def facts_for(spec: dict, text: int) -> list[Fact]:
+    """The ten facts of one text, in asking order: literal by depth, then indirect."""
+    rng = random.Random(f"{spec['seed']}-{text}")
+    depths = spec["depths"]
+    codes = [str(c) for c in rng.sample(range(100000, 1000000), len(depths))]
+    people = rng.sample(spec["people"], len(depths))
+    facts = []
+    for kind, answers in (("literal", codes), ("indirect", people)):
+        for d, depth in enumerate(depths):
+            # Over the texts, every pair and archive falls once at each depth.
+            i = (text + 4 * d) % spec["texts"]
+            if kind == "literal":
+                values = {"name": spec["archives"][i], "code": codes[d]}
+            else:
+                values = {"name": people[d], **spec["pairs"][i]}
+            facts.append(Fact(
+                id=f"t{text:02d}-d{d}-{kind}", kind=kind, depth=depth,
+                lead=((text + d) % 2 == 0) == (kind == "literal"),
+                sentence=spec[kind]["sentence"].format(**values),
+                neutral=spec[kind]["neutral"].format(**values),
+                question=spec[kind]["question"].format(**values),
+                expected=answers[d], others=tuple(a for a in answers if a != answers[d])))
+    return facts
+
+
+def filler(spec: dict, corpus: Path, text: int) -> list[str]:
+    """Sentences of the shuffled abstracts that cannot be taken for a fact."""
+    words = spec["archives"] + spec["people"] + [p["city"] for p in spec["pairs"]]
+    words += [p["place"].removeprefix("the ") for p in spec["pairs"]]
+    banned = re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b|\d{6}|\d{3},\d{3}",
+                        re.IGNORECASE)
+    low, high = spec["sentence_words"]
+    with corpus.open(encoding="utf-8") as f:
+        abstracts = [json.loads(line)["text"] for line in f if line.strip()]
+    random.Random(f"{spec['seed']}-{text}-filler").shuffle(abstracts)
+    out = []
+    for abstract in abstracts:
+        for sentence in re.split(r"(?<=[.!?])\s+", abstract.strip()):
+            if low <= len(sentence.split()) <= high and not banned.search(sentence):
+                out.append(sentence)
+    return out
+
+
+def render(spec: dict, prompt: dict, document: str, question: str) -> str:
+    # Not str.format: the text may hold braces.
+    before, after = spec["user_turn"].split("{document}")
+    return prompt["head"] + before + document + after.replace("{question}", question) + prompt["tail"]
+
+
+def _place(spec: dict, sentences: list[str], facts: list[Fact], weight: Count) -> str:
+    """The sentences with each depth's facts at the boundary closest to that depth."""
+    groups: dict[float, list[Fact]] = {}
+    for f in facts:
+        groups.setdefault(f.depth, []).append(f)
+    starts = [0]
+    for s in sentences:
+        starts.append(starts[-1] + weight(s))
+    total = starts[-1] + sum(weight(f.sentence) for f in facts)
+    at: dict[int, list[str]] = {}
+    placed = 0
+    for depth in sorted(groups):
+        group = sorted(groups[depth], key=lambda f: not f.lead)
+        # The facts of a group follow each other: keep both near the target.
+        spread = sum(weight(f.sentence) for f in group[:-1])
+        target = depth * total - placed - spread / 2
+        i = min(range(len(starts)), key=lambda k: abs(starts[k] - target))
+        at.setdefault(i, []).extend(f.sentence for f in group)
+        placed += sum(weight(f.sentence) for f in group)
+    out = []
+    for i in range(len(sentences) + 1):
+        out += at.get(i, [])
+        out += sentences[i:i + 1]
+    return " ".join(out)
+
+
+def build_document(spec: dict, prompt: dict, sentences: list[str], facts: list[Fact],
+                   budget: int, count: Count, check_depth: bool = True) -> Document:
+    """The longest text whose rendered prompt fits |budget| with every question."""
+    empty = count("")  # the BOS, where the model adds one
+    memo: dict[str, int] = {}
+
+    def weight(s: str) -> int:
+        if s not in memo:
+            memo[s] = count(s) - empty
+        return memo[s]
+
+    def size(n: int, questions: list[str]) -> int:
+        text = _place(spec, sentences[:n], facts, weight)
+        return max(count(render(spec, prompt, text, q)) for q in questions)
+
+    questions = [f.question for f in facts]
+    longest = max(questions, key=weight)
+    low, high = 0, len(sentences)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if size(mid, [longest]) <= budget:
+            low = mid
+        else:
+            high = mid - 1
+    while low > 0 and size(low, questions) > budget:
+        low -= 1
+    if low == 0:
+        raise EvalError(f"the facts leave no room for filler in {budget} tokens")
+    if low == len(sentences):
+        raise EvalError(f"not enough filler for {budget} tokens")
+    text = _place(spec, sentences[:low], facts, weight)
+    tokens = count(text) - empty
+    actual = {}
+    for f in facts:
+        actual[f.id] = (count(text[:text.index(f.sentence)]) - empty) / tokens
+        if check_depth and abs(actual[f.id] - f.depth) > spec["depth_tolerance"]:
+            raise EvalError(f"{f.id}: depth {actual[f.id]:.3f}, target {f.depth}")
+    return Document(text, tokens, actual)
