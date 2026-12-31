@@ -59,6 +59,14 @@ admission). The owning worker must be able to finish teardown without
 acquiring a lock held by its waiter. Existing synchronous reset callers
 must explicitly handle a pending retirement before streaming is enabled.
 
+## Implemented subset
+
+The [manual CPU probe](../../bench/moe-streaming/windows-reader/README.md#turn-lifecycle)
+reserves the slot for one synchronous job. Its worker keeps the compute and
+writer permits across both test turns and the intervening Stop. This covers
+active ownership only. Idle residency, suspend and interactive switching
+remain open.
+
 ## Verification before activation
 
 Exercise ordinary to streamed and streamed to ordinary replacement, same

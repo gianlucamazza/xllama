@@ -865,6 +865,14 @@ reproducible, and its log says what the app would have answered.
 
 ### Streamed CPU memory admission
 
+The headless CPU probe takes a [StreamedJob](../include/xllama/streamed_job.h)
+before opening the reader. It acquires compute and writer permits without
+waiting, then tries the hub lock and checks preload and selection. Under
+that lock it reserves the empty slot and detaches the old model. The worker
+destroys the old model outside the lock. Ordinary loads fail while the slot
+is reserved, including during terminal I/O and context teardown. The
+[interactive lifetime](adr/0020-streamed-session-ownership.md) remains proposed.
+
 The optional provider can open a verified, seekable file with
 `MoeExpertStream::open_held`. The trusted caller binds the offset reader to
 that file and excludes writers. The stream retains both owners, checks the
@@ -1349,7 +1357,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)                      |
 | `test_response_format.cpp`         | `response_format.h` (#1169): schema to grammar and its errors, reasoning off; opt-in a reply that parses and ends                                                     |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                                            |
-| `test_transient_job.cpp`           | `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                                                                          |
+| `test_transient_job.cpp`           | `streamed_job.h` slot exclusion and recovery, `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                            |
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                                   |
 | `test_compute_admission.cpp`       | `compute_admission.h`                                                                                                                                                 |
 | `test_session_preload.cpp`         | `session_preload.h`: pre-load admission, the skip log line and the retry on permit release                                                                            |

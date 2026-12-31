@@ -119,3 +119,22 @@ packs Q8_K activations on CPU, then submits the selected dense views together
 and waits before returning. Unsupported layouts stay outside device support.
 Invalid IDs fail before submission. This measures operator correctness only.
 Streaming, model logits, route stability and performance require separate runs.
+
+## Turn lifecycle
+
+Use the CPU smoke package and files with `turns-8b-2`, `turns-8b-512`,
+`turns-24b-2` or `turns-24b-512`. Allow twelve minutes per launch.
+The worker reserves the SessionHub slot and keeps one context and reader.
+It asks “Reply with only the digit 7.” and then “Repeat the digit.” using
+ChatML, carrying the first generated end token into the second prefill.
+The 8B generates its reasoning. The 24B prefill includes the reasoning
+budget close. Each response must produce the digit and a native end token
+within 190 generated tokens. These fixtures test continuity, not speed.
+
+Between turns a separate thread requests Stop during a staged read attempt.
+Check the receipt for submission, commit and cancellation counts. A Stop
+before submission or after commit proves only that the next read is refused.
+A cancellation request alone does not establish an OS abort. The probe
+checks that a stopped read leaves the destination unchanged, drains before
+renewal, rejects the old turn and ignores a stale Stop after renewal.
+This does not exercise a GUI Stop during graph execution or idle residency.

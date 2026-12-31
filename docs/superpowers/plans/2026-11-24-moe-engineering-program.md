@@ -98,7 +98,7 @@ This is a logical decomposition, not a commitment to a new scheduler class or a 
 
 Track byte-accounted budgets for shared/non-routed weights, resident expert weights, expert cache, KV and recurrent state, graph workspace, application overhead, I/O staging, GPU resources, metadata and safety reserve. Count distinct allocations and avoid double-counting aliases; count real duplicated CPU/GPU resources separately.
 
-The [optional CPU provider](../../architecture.md#streamed-cpu-memory-admission) checks this projection for a supplied snapshot. Live SessionHub integration and pressure handling remain in M2.5.
+The [optional CPU provider](../../architecture.md#streamed-cpu-memory-admission) checks this projection for a supplied snapshot. The [headless turn probe](../../../bench/moe-streaming/windows-reader/README.md#turn-lifecycle) reserves the active SessionHub slot. Idle ownership, pressure recovery and interactive validation remain in M2.5.
 
 ```text
 projected_committed = distinct_resident_allocations

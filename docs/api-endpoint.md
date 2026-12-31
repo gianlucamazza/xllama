@@ -734,6 +734,10 @@ curl -s http://<xbox-ip>:11434/v1/chat/completions -H 'Content-Type: application
 
 ### Model residency (`keep_alive`, `/api/ps`)
 
+The [headless CPU probe](architecture.md#streamed-cpu-memory-admission)
+reserves the same hub slot while it runs. That process starts no LAN server.
+The API has no streamed MoE model selector.
+
 The console app wins. `SessionHub` records who loaded or last used the
 resident session, the console app (GUI) or the LAN API, and the decision of what
 a `keep_alive` may do is `keep_alive_action` in
