@@ -7,6 +7,7 @@
 
 #include "ggml-cpp.h"
 #include "ggml-cpu.h"
+#include "layer-trace.h"
 #include "uwp/windows_held_reader.h"
 #include "xllama/ggml_d3d12.h"
 #include "xllama/llama_batch.h"
@@ -279,12 +280,13 @@ uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Dr
     return after.committed_bytes - before.committed_bytes;
 }
 
-enum class CpuMode { Smoke, Turns, Trace, Control };
+enum class CpuMode { Smoke, Turns, Trace, Control, Layers };
 
 std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std::string& profile,
                       const xllama::StreamedJob& job) {
     using Memory = winrt::Windows::System::MemoryManager;
-    const bool turns = mode != CpuMode::Smoke;
+    const bool layers = mode == CpuMode::Layers;
+    const bool turns = mode != CpuMode::Smoke && !layers;
     const bool trace = mode == CpuMode::Trace || mode == CpuMode::Control;
     Pressure pressure{Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
     require(job.current() && !pressure.stop() && !input.prompt.empty() &&
@@ -315,6 +317,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     auto reader = source.make_reader(static_cast<size_t>(m.staging));
     std::unique_ptr<xllama::MoeExpertStream> stream;
     xllama::LlamaModelPtr model;
+    LayerTrace capture;
     xllama::LlamaContextPtr ctx;
     Drain drain{source.control};
     stream =
@@ -345,6 +348,13 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     cp.offload_kqv = false;
     cp.abort_callback = [](void* data) { return static_cast<Pressure*>(data)->stop(); };
     cp.abort_callback_data = &pressure;
+    if (layers) {
+        capture.file.open(std::filesystem::u8path(xllama::resolve_local_path("moe-reader.layers")),
+                          std::ios::binary | std::ios::trunc);
+        require(capture.file.good(), "layer trace open");
+        cp.cb_eval = LayerTrace::eval;
+        cp.cb_eval_user_data = &capture;
+    }
     ctx.reset(llama_init_from_model(model.get(), cp));
     require(ctx && !pressure.stop() && llama_n_threads(ctx.get()) == 4 &&
                 llama_n_threads_batch(ctx.get()) == 4,
@@ -388,7 +398,17 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     };
     std::ostringstream ids;
     uint64_t extra = 0;
-    if (turns) {
+    if (layers) {
+        const auto tokens =
+            turn_input(llama_model_get_vocab(model.get()), true, LLAMA_TOKEN_NULL, false);
+        require(tokens.size() == 17 && vocab == 128000, "layer fixture");
+        const auto next = decode(tokens);
+        require(capture.finish() && next == 124901, "layer trace incomplete");
+        ids << " layers=" << capture.layers << " routers=" << capture.routers
+            << " payload=" << capture.bytes << " next=" << next << " prompt=";
+        for (auto token : tokens)
+            ids << ' ' << token;
+    } else if (turns) {
         const auto* vocabulary = llama_model_get_vocab(model.get());
         const bool close = std::string(input.profile) == "24b";
         llama_token last = LLAMA_TOKEN_NULL;
@@ -462,8 +482,8 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
            << " projected=" << *plan.projected_bytes << " quota=" << m.app_quota
            << " sampled_usage=" << pressure.peak << " cache_bytes=" << plan.cache_bytes
            << " requests=" << counters.requests << " hits=" << counters.hits
-           << " logical_bytes=" << counters.logical_read_bytes << (turns ? "" : " tokens=")
-           << ids.str() << "\n";
+           << " logical_bytes=" << counters.logical_read_bytes
+           << (mode == CpuMode::Smoke ? " tokens=" : "") << ids.str() << "\n";
     return result.str();
 }
 
@@ -546,6 +566,8 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
                         mode = CpuMode::Smoke;
                     else if (profile == "turns-" + suffix)
                         mode = CpuMode::Turns;
+                    else if (std::string(input.profile) == "8b" && profile == "layers-" + suffix)
+                        mode = CpuMode::Layers;
                     else if (std::string(input.profile) == "8b" && profile == "trace-" + suffix)
                         mode = CpuMode::Trace;
                     else if (std::string(input.profile) == "8b" && profile == "control-" + suffix)
