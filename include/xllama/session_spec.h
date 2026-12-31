@@ -92,4 +92,24 @@ inline bool reusable_load(const SessionParams& resident, const SessionParams& re
     return resident_usable && same_load(resident, requested);
 }
 
+// A streamed CPU load is never interchangeable with a resident GGUF.
+// Binding comes from verified held-file admission, never from a model id.
+struct StreamedLoad {
+    std::string model;
+    SessionParams params;
+    std::string binding;
+    std::size_t slots = 0;
+
+    bool valid() const {
+        return !model.empty() && !params.model_path.empty() && !binding.empty() && slots &&
+               !params.n_gpu_layers && params.backend != Backend::OrtGenAI;
+    }
+    bool matches(const StreamedLoad& other) const {
+        return valid() && model == other.model && binding == other.binding &&
+               slots == other.slots && same_load(params, other.params) &&
+               params.n_batch == other.params.n_batch && params.n_ubatch == other.params.n_ubatch &&
+               params.n_threads == other.params.n_threads;
+    }
+};
+
 } // namespace xllama

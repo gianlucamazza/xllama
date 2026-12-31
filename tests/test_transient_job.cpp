@@ -138,3 +138,224 @@ TEST_CASE("streamed job holds the empty slot during delayed drain and failed ope
     CHECK(StreamedJob(hub, compute, writers, latest).current());
     CHECK(hub.generation == 6);
 }
+
+namespace {
+struct TestStream final : xllama::StreamedSession {
+    bool terminal = true;
+    bool enabled = true;
+    bool usable() const noexcept override {
+        return enabled;
+    }
+    std::function<void()> closing;
+    explicit TestStream(xllama::StreamedLoad load) : StreamedSession(std::move(load)) {}
+    ~TestStream() override {
+        if (closing)
+            closing();
+    }
+    bool ready() const noexcept override {
+        return terminal;
+    }
+    xllama::InferenceResult generate(const xllama::GenerateParams&) override {
+        return {};
+    }
+    int count_tokens(const std::string&) override {
+        return 0;
+    }
+};
+} // namespace
+
+TEST_CASE("streamed owner: idle retains one verified load without reserving compute") {
+    using namespace xllama;
+    SessionHub hub;
+    ModelWriteGate writers;
+    ComputeJobAdmission compute;
+    const auto selected = hub.model_selection.begin();
+    StreamedLoad load{"8b", {}, "volume:file", 2};
+    load.params.model_path = "8b.gguf";
+    uint64_t generation = 0;
+    {
+        StreamedJob job(hub, compute, writers, selected, load);
+        REQUIRE(job.current());
+        CHECK_FALSE(job.session());
+        REQUIRE(job.open([&] { return std::make_unique<TestStream>(load); }));
+        REQUIRE(job.park(SessionOwner::Gui));
+        CHECK_FALSE(job.session());
+        generation = hub.generation;
+    }
+    CHECK(compute.try_acquire());
+    CHECK_FALSE(writers.busy());
+    CHECK(hub.residency.owner == SessionOwner::Gui);
+    {
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        CHECK_FALSE(hub.reusable_locked("8b", load.params));
+        CHECK_FALSE(hub.ensure_locked("8b", load.params));
+    }
+    bool reuse = false;
+    SUBCASE("same held file and profile") {
+        reuse = true;
+    }
+    SUBCASE("different binding") {
+        load.binding = "volume:other";
+    }
+    SUBCASE("different cache") {
+        load.slots = 512;
+    }
+    SUBCASE("different context") {
+        ++load.params.n_ctx;
+    }
+    {
+        StreamedJob job(hub, compute, writers, selected, load);
+        REQUIRE(job.current());
+        CHECK((job.session() != nullptr) == reuse);
+        CHECK((hub.generation == generation) == reuse);
+        if (reuse) {
+            REQUIRE(job.park(SessionOwner::Api));
+            CHECK(hub.residency.owner == SessionOwner::Gui);
+        }
+    }
+    // A worker without a reuse request retires the idle stream first.
+    {
+        StreamedJob retire(hub, compute, writers, selected);
+    }
+    CHECK(hub.residency.owner == SessionOwner::None);
+    CHECK(hub.generation > generation);
+}
+
+TEST_CASE("streamed owner: failed handoff drains outside the hub before releasing permits") {
+    using namespace xllama;
+    SessionHub hub;
+    ModelWriteGate writers;
+    ComputeJobAdmission compute;
+    const auto selected = hub.model_selection.begin();
+    StreamedLoad load{"8b", {}, "volume:file", 2};
+    load.params.model_path = "8b.gguf";
+    std::promise<void> entered, terminal;
+    bool stale = false;
+    SUBCASE("selection changed") {
+        stale = true;
+    }
+    SUBCASE("unfinished turn") {
+        stale = false;
+    }
+    auto worker = std::async(std::launch::async, [&] {
+        StreamedJob job(hub, compute, writers, selected, load);
+        auto session = std::make_unique<TestStream>(load);
+        session->terminal = stale;
+        session->closing = [&] {
+            entered.set_value();
+            terminal.get_future().wait();
+        };
+        const bool adopted = job.open([&] { return std::move(session); });
+        if (stale)
+            hub.model_selection.begin();
+        return adopted && job.park(SessionOwner::Api);
+    });
+    if (entered.get_future().wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+        terminal.set_value();
+        FAIL("worker did not retire the stream");
+    }
+    CHECK_FALSE(compute.try_acquire());
+    CHECK_FALSE(writers.try_acquire().owns_lock());
+    {
+        std::unique_lock<std::mutex> lock(hub.mtx, std::try_to_lock);
+        CHECK(lock.owns_lock());
+        if (lock)
+            CHECK_FALSE(hub.ensure_locked("other", {}));
+    }
+    terminal.set_value();
+    CHECK_FALSE(worker.get());
+    CHECK(compute.try_acquire());
+    CHECK_FALSE(writers.busy());
+    CHECK(hub.residency.owner == SessionOwner::None);
+}
+
+TEST_CASE("streamed owner: refuse invalid opens before allocation and retire on invalidation") {
+    using namespace xllama;
+    SessionHub hub;
+    ModelWriteGate writers;
+    ComputeJobAdmission compute;
+    const auto selected = hub.model_selection.begin();
+    StreamedLoad load{"8b", {}, "volume:file", 2};
+    load.params.model_path = "8b.gguf";
+    int allocations = 0;
+    auto create = [&] {
+        ++allocations;
+        return std::make_unique<TestStream>(load);
+    };
+    {
+        hub.session = std::make_unique<StubSession>();
+        auto invalid = load;
+        invalid.binding.clear();
+        StreamedJob job(hub, compute, writers, selected, invalid);
+        CHECK_FALSE(job.open(create));
+        CHECK(allocations == 0);
+        CHECK(hub.session);
+        CHECK(hub.generation == 0);
+    }
+    {
+        StreamedJob job(hub, compute, writers, selected, load);
+        REQUIRE(job.open(create));
+        CHECK_FALSE(job.open(create));
+        CHECK(job.park(SessionOwner::Api));
+        CHECK_FALSE(job.open(create));
+        CHECK(allocations == 1);
+    }
+    auto competing = std::async(std::launch::async, [&] {
+        StreamedJob job(hub, compute, writers, selected, load);
+        return job.current();
+    });
+    CHECK_FALSE(competing.get());
+    {
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        hub.invalidate_locked(load.model);
+    }
+    {
+        StreamedJob next(hub, compute, writers, selected, load);
+        REQUIRE(next.current());
+        CHECK_FALSE(next.session());
+        CHECK_FALSE(next.open([&] {
+            hub.model_selection.begin();
+            return create();
+        }));
+        CHECK_FALSE(next.session());
+    }
+    CHECK(allocations == 2);
+    CHECK_FALSE(writers.busy());
+}
+
+TEST_CASE("streamed owner: stale or unusable loads cannot reach the next turn") {
+    using namespace xllama;
+    SessionHub hub;
+    ModelWriteGate writers;
+    ComputeJobAdmission compute;
+    StreamedLoad load{"8b", {}, "volume:file", 2};
+    load.params.model_path = "8b.gguf";
+    StreamedJob job(hub, compute, writers, hub.model_selection.begin(), load);
+    auto invalidate = [&](const std::string& id) {
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        hub.invalidate_locked(id);
+    };
+    SUBCASE("writer invalidation during open") {
+        CHECK_FALSE(job.open([&] {
+            invalidate(load.model);
+            return std::make_unique<TestStream>(load);
+        }));
+        CHECK_FALSE(job.session());
+    }
+    SUBCASE("writer invalidation during checkout") {
+        REQUIRE(job.open([&] { return std::make_unique<TestStream>(load); }));
+        invalidate("unrelated");
+        CHECK(job.session());
+        invalidate(load.model);
+        CHECK_FALSE(job.session());
+        CHECK_FALSE(job.park(SessionOwner::Gui));
+    }
+    SUBCASE("disabled backend") {
+        CHECK_FALSE(job.open([&] {
+            auto result = std::make_unique<TestStream>(load);
+            result->enabled = false;
+            return result;
+        }));
+        CHECK_FALSE(job.session());
+    }
+}

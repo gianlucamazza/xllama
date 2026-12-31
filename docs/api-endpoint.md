@@ -736,7 +736,8 @@ curl -s http://<xbox-ip>:11434/v1/chat/completions -H 'Content-Type: application
 
 The [headless CPU probe](architecture.md#streamed-cpu-memory-admission)
 reserves the same hub slot while it runs. That process starts no LAN server.
-The API has no streamed MoE model selector.
+The [idle stream handoff](adr/0020-streamed-session-ownership.md#implemented-subset)
+is exercised only in host tests. The API has no streamed MoE model selector.
 
 The console app wins. `SessionHub` records who loaded or last used the
 resident session, the console app (GUI) or the LAN API, and the decision of what

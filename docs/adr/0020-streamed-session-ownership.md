@@ -63,9 +63,27 @@ must explicitly handle a pending retirement before streaming is enabled.
 
 The [manual CPU probe](../../bench/moe-streaming/windows-reader/README.md#turn-lifecycle)
 reserves the slot for one synchronous job. Its worker keeps the compute and
-writer permits across both test turns and the intervening Stop. This covers
-active ownership only. Idle residency, suspend and interactive switching
-remain open.
+writer permits across both test turns and the intervening Stop. It does not park a session.
+
+The host tests also exercise an idle handoff with a test session.
+A worker supplies a verified `StreamedLoad` to `StreamedJob` and checks
+`session()` for reuse before calling `open(factory)` once. The factory
+must perform live admission, verify the held binding and build the session
+on that worker. Only a usable owner reporting a clean, terminal turn via
+`ready()` can return to the hub through `park(owner)`. Borrowed session
+pointers expire at handoff. The matching worker must check the owner out
+again to run another turn. An invalidation prevents publication or reuse.
+Changing the cache profile, binding or load retires the previous session
+outside the hub mutex before the new factory can run.
+
+A job without a load retires the idle stream. Run that transition on the
+same persistent worker before retiring the thread or destroying the hub.
+Thread IDs can be recycled. The job drops writer and compute permits
+between turns. Synchronous reset only requests retirement of a stream.
+It cannot certify that file handles or memory are free. Before activation,
+route writers, transient jobs, ordinary switches and shutdown through the
+worker and wait for confirmed retirement. The shipping front ends do not
+yet create or park a streamed session.
 
 The [manual recovery profile](../../bench/moe-streaming/windows-reader/README.md#8b-decode-and-recovery)
 retires the entire job on an injected graph abort. It releases the old slot
