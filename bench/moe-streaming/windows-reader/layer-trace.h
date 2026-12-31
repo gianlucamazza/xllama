@@ -6,7 +6,7 @@
 #include <fstream>
 #include <string_view>
 
-// One 17-token CPU prefill, fixed 8B fixture. Files consist of ASCII record
+// Fixed 8B CPU fixture. Files consist of ASCII record
 // headers followed by contiguous little-endian 32-bit tensor data.
 struct LayerTrace {
     std::ofstream file;
@@ -15,6 +15,7 @@ struct LayerTrace {
     int outputs = 0;
     size_t bytes = 0;
     bool failed = false;
+    bool decode = false;
 
     static bool eval(ggml_tensor* t, bool ask, void* data) noexcept {
         auto& self = *static_cast<LayerTrace*>(data);
@@ -25,6 +26,14 @@ struct LayerTrace {
         if (ask) {
             if (self.failed || name.empty() || name.find(' ') != std::string_view::npos)
                 return false;
+            // Keep the first eight vocabulary rows as controls. The following
+            // two graphs include the recurrent inputs and intermediate products.
+            if (self.decode) {
+                if (self.outputs < 8)
+                    return output;
+                return router ||
+                       (t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) > 0);
+            }
             return router || layer || output || name.find("ffn_moe_logits-") == 0 ||
                    name.find("ffn_moe_probs_biased-") == 0 ||
                    (self.layers == 0 && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) &&
@@ -32,7 +41,7 @@ struct LayerTrace {
         }
         try {
             const size_t size = ggml_nbytes(t);
-            constexpr size_t limit = 32 * 1024 * 1024;
+            const size_t limit = (self.decode ? 96u : 32u) * 1024 * 1024;
             if (t->type != (router ? GGML_TYPE_I32 : GGML_TYPE_F32) || !ggml_is_contiguous(t) ||
                 !t->data || !t->buffer || !ggml_backend_buffer_is_host(t->buffer) || size == 0 ||
                 size > limit - self.bytes) {
@@ -57,6 +66,8 @@ struct LayerTrace {
 
     bool finish() {
         file.close();
-        return !failed && file.good() && layers == 24 && routers == 22 && outputs == 1;
+        const int graphs = decode ? 2 : 1;
+        return !failed && file.good() && layers == 24 * graphs && routers == 22 * graphs &&
+               outputs == (decode ? 10 : 1);
     }
 };

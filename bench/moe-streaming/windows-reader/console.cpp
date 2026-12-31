@@ -164,11 +164,13 @@ struct Pressure {
     Clock::time_point deadline;
     uint64_t peak = 0;
 
-    bool stop() noexcept {
+    bool stop(bool simulate_low_headroom = false) noexcept {
         try {
             using Memory = winrt::Windows::System::MemoryManager;
             const auto used = Memory::AppMemoryUsage();
-            const auto limit = std::min<uint64_t>(budget, Memory::AppMemoryUsageLimit());
+            auto limit = std::min<uint64_t>(budget, Memory::AppMemoryUsageLimit());
+            if (simulate_low_headroom)
+                limit = std::min<uint64_t>(limit, used + reserve - 1);
             peak = std::max<uint64_t>(peak, used);
             return !used || used >= limit || limit - used < reserve || Clock::now() >= deadline;
         } catch (...) {
@@ -280,13 +282,42 @@ uint64_t interrupt_read(WindowsInputCandidate& source, WindowsReader& reader, Dr
     return after.committed_bytes - before.committed_bytes;
 }
 
-enum class CpuMode { Smoke, Turns, Trace, Control, Layers };
+enum class CpuMode { Smoke, Turns, Trace, Control, Layers, Decode, Stop, LowMemory };
+
+// Only armed for a recovery fixture. Poll on the graph coordinator, after
+// expert work has begun, without inspecting cache counters on a live graph.
+struct GraphAbort {
+    Pressure& pressure;
+    WindowsInputControl& control;
+    CpuMode mode;
+    int polls = 0;
+    bool injected = false;
+    bool armed = false;
+    Clock::time_point requested{};
+
+    static bool poll(void* data) noexcept {
+        auto& self = *static_cast<GraphAbort*>(data);
+        if (self.pressure.stop())
+            return true;
+        if (!self.armed || ++self.polls < 350)
+            return false;
+        self.requested = Clock::now();
+        if (self.mode == CpuMode::Stop) {
+            self.control.request_stop(1);
+            self.injected = true;
+        } else if (self.mode == CpuMode::LowMemory) {
+            self.injected = self.pressure.stop(true);
+        }
+        return self.injected;
+    }
+};
 
 std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std::string& profile,
-                      const xllama::StreamedJob& job) {
+                      const xllama::StreamedJob& job, Clock::time_point* requested = nullptr) {
     using Memory = winrt::Windows::System::MemoryManager;
-    const bool layers = mode == CpuMode::Layers;
-    const bool turns = mode != CpuMode::Smoke && !layers;
+    const bool layers = mode == CpuMode::Layers || mode == CpuMode::Decode;
+    const bool aborting = mode == CpuMode::Stop || mode == CpuMode::LowMemory;
+    const bool turns = mode != CpuMode::Smoke && !layers && !aborting;
     const bool trace = mode == CpuMode::Trace || mode == CpuMode::Control;
     Pressure pressure{Clock::now() + std::chrono::minutes(turns ? 12 : 5)};
     require(job.current() && !pressure.stop() && !input.prompt.empty() &&
@@ -317,7 +348,9 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     auto reader = source.make_reader(static_cast<size_t>(m.staging));
     std::unique_ptr<xllama::MoeExpertStream> stream;
     xllama::LlamaModelPtr model;
+    GraphAbort abort{pressure, *source.control, mode};
     LayerTrace capture;
+    capture.decode = mode == CpuMode::Decode;
     xllama::LlamaContextPtr ctx;
     Drain drain{source.control};
     stream =
@@ -346,8 +379,8 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     cp.n_threads = cp.n_threads_batch = 4;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     cp.offload_kqv = false;
-    cp.abort_callback = [](void* data) { return static_cast<Pressure*>(data)->stop(); };
-    cp.abort_callback_data = &pressure;
+    cp.abort_callback = GraphAbort::poll;
+    cp.abort_callback_data = &abort;
     if (layers) {
         capture.file.open(std::filesystem::u8path(xllama::resolve_local_path("moe-reader.layers")),
                           std::ios::binary | std::ios::trunc);
@@ -372,7 +405,7 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
         require(rows.good(), "trace open");
     }
     uint64_t turn = 1;
-    auto decode = [&](const std::vector<llama_token>& tokens) {
+    auto process = [&](const std::vector<llama_token>& tokens) {
         require(job.current(), "selection changed");
         source.validate_binding(source.file, turn);
         xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx.get()));
@@ -380,10 +413,11 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
                                                   static_cast<int>(tokens.size()),
                                                   xllama::next_batch_pos(ctx.get())),
                 "CPU batch");
-        require(!pressure.stop() &&
-                    llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0 &&
-                    stream->error().empty(),
-                "CPU decode");
+        require(!pressure.stop(), "CPU headroom");
+        return llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get());
+    };
+    auto decode = [&](const std::vector<llama_token>& tokens) {
+        require(process(tokens) == 0 && stream->error().empty(), "CPU decode");
         const auto* row = llama_get_logits_ith(ctx.get(), -1);
         require(row && std::all_of(row, row + vocab, [](float v) { return std::isfinite(v); }),
                 "nonfinite logits");
@@ -398,12 +432,40 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     };
     std::ostringstream ids;
     uint64_t extra = 0;
-    if (layers) {
+    if (aborting) {
+        require(requested, "missing abort timing");
+        abort.armed = true;
+        const int rc =
+            process(turn_input(llama_model_get_vocab(model.get()), true, LLAMA_TOKEN_NULL, false));
+        require(rc == 2 && abort.injected && abort.polls == 350 && stream->error().empty(),
+                "graph abort missing");
+        *requested = abort.requested;
+        require(drain.finish(), "abort terminal");
+        if (mode == CpuMode::Stop) {
+            unsigned char sentinel = 0xa5;
+            bool refused = false;
+            try {
+                reader->read(0, &sentinel, 1);
+            } catch (const StoppedRead&) {
+                refused = true;
+            }
+            require(refused && sentinel == 0xa5, "late graph read");
+        }
+        ids << " abort_rc=" << rc << " polls=" << abort.polls;
+    } else if (layers) {
         const auto tokens =
             turn_input(llama_model_get_vocab(model.get()), true, LLAMA_TOKEN_NULL, false);
         require(tokens.size() == 17 && vocab == 128000, "layer fixture");
-        const auto next = decode(tokens);
-        require(capture.finish() && next == 124901, "layer trace incomplete");
+        auto next = decode(tokens);
+        require(next == 124901, "first token");
+        if (capture.decode) {
+            ids << " generated=" << next;
+            for (int step = 2; step <= 10; ++step) {
+                next = decode({next});
+                ids << ',' << next;
+            }
+        }
+        require(capture.finish(), "layer trace incomplete");
         ids << " layers=" << capture.layers << " routers=" << capture.routers
             << " payload=" << capture.bytes << " next=" << next << " prompt=";
         for (auto token : tokens)
@@ -487,6 +549,39 @@ std::string cpu_probe(const Input& input, size_t slots, CpuMode mode, const std:
     return result.str();
 }
 
+// Retire each interrupted graph and its verified file before acquiring
+// a new slot. Never resume a partially updated recurrent context.
+std::string recovery(const Input& input, xllama::ModelWriteGate& writers) {
+    auto& hub = xllama::session_hub();
+    auto& compute = xllama::process_compute_job_admission();
+    std::ostringstream result;
+    result << "PASS profile=recover-8b bytes=" << input.expected.bytes << "\n";
+    for (auto mode : {CpuMode::Stop, CpuMode::LowMemory, CpuMode::Smoke}) {
+        const auto slots = mode == CpuMode::LowMemory ? 512u : 2u;
+        const auto phase = mode == CpuMode::Stop        ? "stop"
+                           : mode == CpuMode::LowMemory ? "pressure"
+                                                        : "retry";
+        Clock::time_point requested{};
+        std::string line;
+        {
+            xllama::StreamedJob job(hub, compute, writers, hub.model_selection.begin());
+            require(job.current(), "recovery slot busy");
+            line = cpu_probe(input, slots, mode, phase, job, &requested);
+            require(job.current(), "recovery selection");
+        }
+        const auto released = Clock::now();
+        result << line;
+        if (mode != CpuMode::Smoke) {
+            const auto ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(released - requested).count();
+            result << "released_ms=" << ms
+                   << " usage_after=" << winrt::Windows::System::MemoryManager::AppMemoryUsage()
+                   << "\n";
+        }
+    }
+    return result.str();
+}
+
 std::string probe(const Input& input) {
     const auto path = std::filesystem::u8path(xllama::resolve_local_path(input.path)).wstring();
     const auto deadline = Clock::now() + std::chrono::minutes(5);
@@ -558,6 +653,8 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
         for (const auto& input : inputs) {
             if (profile == input.profile)
                 line = probe(input);
+            if (profile == "recover-8b" && std::string(input.profile) == "8b")
+                line = recovery(input, writers);
             if (!input.prompt.empty()) {
                 for (const size_t slots : {2u, 512u}) {
                     const auto suffix = std::string(input.profile) + "-" + std::to_string(slots);
@@ -566,6 +663,8 @@ void run_held_reader_probe(const std::string& profile, xllama::ModelWriteGate& w
                         mode = CpuMode::Smoke;
                     else if (profile == "turns-" + suffix)
                         mode = CpuMode::Turns;
+                    else if (std::string(input.profile) == "8b" && profile == "decode-" + suffix)
+                        mode = CpuMode::Decode;
                     else if (std::string(input.profile) == "8b" && profile == "layers-" + suffix)
                         mode = CpuMode::Layers;
                     else if (std::string(input.profile) == "8b" && profile == "trace-" + suffix)
