@@ -242,11 +242,11 @@ TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
 
 // #1124: what LFM3's catalogue reply limit leaves for the prompt. The reserve is
 // n_predict + 1, so at n_ctx 2048 an n_predict of 1792 leaves 255 tokens for the
-// system prompt, the history and the new message; the catalogue n_ctx is 4096
-// for that reason (probed on Series S, #1124). Realistic GUI turns: a user
-// message of ~150 tokens and an answer of ~500 with the reasoning already
-// stripped from history (the GUI keeps only the answer of a thinking model).
-TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 4096") {
+// system prompt, the history and the new message; the catalogue n_ctx went to
+// 4096 for that reason (probed on Series S, #1124), then to 8192 (#816). Realistic GUI turns: a
+// user message of ~150 tokens and an answer of ~500 with the reasoning already stripped from
+// history (the GUI keeps only the answer of a thinking model).
+TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048, 4096 and 8192") {
     int n_predict = 0;
     int catalogue_n_ctx = 0;
     {
@@ -262,7 +262,7 @@ TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 40
             }
     }
     REQUIRE(n_predict == 1792);
-    REQUIRE(catalogue_n_ctx == 4096);
+    REQUIRE(catalogue_n_ctx == 8192);
     CHECK(prompt_reply_reserve(n_predict, 2048) == 1793);
 
     const auto fmt = chat_format_for("lfm3-1.7b");
@@ -290,9 +290,17 @@ TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 40
                            fake_count)
                     .fits);
 
-    // The catalogue n_ctx 4096: the third turn keeps both earlier exchanges.
-    const PromptFit wide = fit(two, catalogue_n_ctx);
+    // n_ctx 4096: the third turn keeps both earlier exchanges, a fifth does not.
+    const PromptFit wide = fit(two, 4096);
     CHECK(wide.fits);
     CHECK(wide.dropped == 0);
     CHECK(wide.n_tokens + 1793 <= 4096);
+    const std::vector<ChatTurn> four(4, ChatTurn{user, answer});
+    CHECK(fit(four, 4096).dropped > 0);
+
+    // The catalogue n_ctx 8192: the fifth turn keeps all four.
+    const PromptFit catalogue = fit(four, catalogue_n_ctx);
+    CHECK(catalogue.fits);
+    CHECK(catalogue.dropped == 0);
+    CHECK(catalogue.n_tokens + 1793 <= 8192);
 }
