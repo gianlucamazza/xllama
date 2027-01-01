@@ -2,12 +2,12 @@
 
 ## Current product state
 
-The Developer Mode source version is **1.17.0.0**. For the latest published package,
+The Developer Mode source version is **1.18.0.0**. For the latest published package,
 see [GitHub Releases](https://github.com/gianlucamazza/xllama/releases/latest). The package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.17.0.md),
+See the [release notes](docs/releases/v1.18.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -19,9 +19,9 @@ a gamepad UI and an opt-in LAN integration surface. The
 ## Current follow-up priorities
 
 1. **Engineering consolidation and the next release.** The release notes describe
-   changes from 1.13.0 through 1.17.0:
+   changes from 1.13.0 through 1.18.0:
    [1.13](docs/releases/v1.13.0.md), [1.14](docs/releases/v1.14.0.md),
-   [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md), [1.16.1](docs/releases/v1.16.1.md) and [1.17](docs/releases/v1.17.0.md). Keep the
+   [1.15](docs/releases/v1.15.0.md), [1.16](docs/releases/v1.16.0.md), [1.16.1](docs/releases/v1.16.1.md), [1.17](docs/releases/v1.17.0.md) and [1.18](docs/releases/v1.18.0.md). Keep the
    reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). The
    [repeated context-shift measurements](bench/results/2026-12-30-hybrid-shifts-series-s/README.md)

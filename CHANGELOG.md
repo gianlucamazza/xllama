@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries for the next release are in [`changelog.d/`](changelog.d/README.md), one file per change.
 
+## [1.18.0]
+
+User-facing notes: [docs/releases/v1.18.0.md](docs/releases/v1.18.0.md).
+
+- **Qwen2.5 Coder 1.5B opens at an 8192-token context, up from 4096.** A paste can be about twice as long. On Series S it found 97 of 100 facts placed in texts of about 7,900 prompt tokens, with a peak working set of 1563 MB. Reading an almost full window takes about 106 s; the messages after it start in a few seconds. A chat past about 7,000 tokens is too large for a saved snapshot, so returning to it reads it again (#816, [results](bench/results/2027-01-01-context-depth-lfm25-coder/README.md)).
+- **LFM3 1.7B opens at an 8192-token context, up from 4096.** On Series S it found 100 of 100 facts placed in texts of about 6,400 prompt tokens, with a peak working set of 1507 MB. A chat that fills the window is read again before the next reply, which takes about a minute at 8192 (#816, [results](bench/results/2027-01-01-context-depth/README.md)).
+
 ## [1.17.0]
 
 User-facing notes: [docs/releases/v1.17.0.md](docs/releases/v1.17.0.md).
