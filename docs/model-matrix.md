@@ -165,7 +165,7 @@ for these models are in the generated [benchmarks.md](./benchmarks.md) table.
 | -------------------- | ------------------- | ------ | ----: | ---------------------------------------------------------------------------------------------- |
 | Qwen2.5-Coder-0.5B   | `qwen25-coder-0.5b` | Q4_K_M |  4096 | **console PASS** · coding fast                                                                 |
 | LFM2.5-1.2B-Thinking | lfm25-1.2b-thinking | Q4_K_M |  2048 | **retired 2026-12-02** (#981) · was console PASS · CoT strip · catalogue n_predict 1024 (#223) |
-| Qwen2.5-Coder-1.5B   | `qwen25-coder-1.5b` | Q4_K_M |  4096 | **console PASS** · **coding option**                                                           |
+| Qwen2.5-Coder-1.5B   | `qwen25-coder-1.5b` | Q4_K_M |  8192 | **console PASS** · **coding option**                                                           |
 | Qwen3-1.7B           | `qwen3-1.7b`        | Q4_K_M |  2048 | **console PASS** · chat upgrade                                                                |
 | Qwen2.5-Coder-3B     | `qwen25-coder-3b`   | Q4_K_M |  4096 | **not catalogued** · (benchmark; model under a non-commercial research licence)                |
 
@@ -351,7 +351,7 @@ about whether a model ships.
 | Recommended chat          | `lfm25-350m`                                  | Preselected in the first-launch choice (`recommended`); nothing downloads until the user picks a model                                                                                                 |
 | Balanced / quality chat   | `lfm25-1.2b-instruct`, `lfm2-2.6b`            | H1 tiers                                                                                                                                                                                               |
 | Peer dense chat           | `llama32-3b`, `gemma4-e2b`                    | Advanced / heavy                                                                                                                                                                                       |
-| Coding                    | `qwen25-coder-1.5b` (option), `…-0.5b` (fast) | `role:coding`, `n_ctx` 4096; 3B withdrawn from the catalogue (receipts only)                                                                                                                           |
+| Coding                    | `qwen25-coder-1.5b` (option), `…-0.5b` (fast) | `role:coding`, `n_ctx` 8192 (1.5B) and 4096 (0.5B); 3B withdrawn from the catalogue (receipts only)                                                                                                    |
 | Chat upgrade (Qwen3)      | `qwen3-1.7b`                                  | no-think; context shift OK (measured)                                                                                                                                                                  |
 | Reasoning                 | `lfm3-1.7b`                                   | Thinking on by default, switchable; beat `qwen3-1.7b` on Series S time-to-answer at equal accuracy (§A1 notes, #522); ships with no budget at `n_predict` 1792; `lfm25-8b-a1b` also reasons every turn |
 | ORT routing pair          | `smollm2-360m-cpu-int4` + `…-dml-fp16-v2`     | Auto GPU only on long first turn                                                                                                                                                                       |

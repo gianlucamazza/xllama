@@ -398,8 +398,9 @@ prefill captures them in two kinds (#601):
   reach that before their catalogue window: `llama32-3b` (112 KiB per token,
   measured) after about 1750 tokens, and, from their published configs,
   `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `granite42-3b`
-  (80 KiB from its GGUF: 40 layers, 8 KV heads of 64, n_ctx 4096) after about 2450. LFM2 hybrids and the Qwen2.5
-  coders fit their whole window. The pool stays at or below the reader's
+  (80 KiB from its GGUF: 40 layers, 8 KV heads of 64, n_ctx 4096) after about 2450. `qwen25-coder-1.5b`
+  (28 KiB, measured, n_ctx 8192) reaches it after about 7000. LFM2 hybrids and `qwen25-coder-0.5b` fit their
+  whole window. The pool stays at or below the reader's
   `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
 A conversation that is stripped to empty (thinking model truncated to no answer)
@@ -738,7 +739,7 @@ its own PR with the `routing` console gate as the acceptance test.
 The prefill itself is chunked at `llama_n_batch` (`LlamaSession::generate`,
 `run_inference`): an oversized logical batch is not an error return from
 `llama_decode` but a `GGML_ASSERT` abort, and `n_batch` defaults to
-`min(n_ctx, 2048)` — well below the 4096-token coding ceiling.
+`min(n_ctx, 2048)` — well below the coding ceilings (4096 and 8192 tokens).
 
 Inventory / ship status of models: [model-matrix.md](model-matrix.md). Ops for
 adding entries: [model-selection.md](model-selection.md).

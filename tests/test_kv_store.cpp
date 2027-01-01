@@ -113,4 +113,10 @@ TEST_CASE("KvStore pool cap: dense models lose the snapshot before n_ctx (docume
     const uint64_t capacity = pool_token_capacity(kLlama32_3bKvBytesPerToken);
     CHECK(capacity < uint64_t{xllama::kDefaultNCtx});
     CHECK(capacity == 1755);
+
+    // qwen25-coder-1.5b: 28 KiB per token (147.4 MB for 5387 tokens,
+    // bench/results/2027-01-01-context-depth-lfm25-coder/). It covered the old
+    // 4096 window; at the catalogue 8192 the last ~1200 tokens are over the cap.
+    constexpr uint64_t kCoder15bKvBytesPerToken = 28ull << 10;
+    CHECK(pool_token_capacity(kCoder15bKvBytesPerToken) == 7021);
 }

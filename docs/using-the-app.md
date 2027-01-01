@@ -182,8 +182,10 @@ in ways you will notice, and the picker does not explain them:
   heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
   2048-token context (Granite 4.2 3B: 4096). LFM2.5-350M is the model the first-launch choice recommends.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
-  — the same UI, but the session opens a **4096-token** context, because the
-  point of the tier is pasting real source. That is the only difference you
+  — the same UI, but the session opens a larger context, **8192 tokens** for
+  the 1.5B and **4096** for the 0.5B, because the point of the tier is pasting
+  real source. A paste that fills the 1.5B's window takes up to two minutes to
+  read; the messages after it start in a few seconds. That is the only difference you
   set: there is no separate mode to switch on, the model's catalogue entry
   carries it. Qwen2.5-Coder-3B is no longer in the model list because its
   licence is non-commercial.
@@ -242,8 +244,9 @@ What happens then is deliberate, and only one half of it is visible:
   (`prompt too long: the final user message needs N tokens plus M for the reply,
 but n_ctx is C`), and the message goes back into the prompt box so you can
   shorten it. A new chat does not help: older turns are already dropped first.
-  On a coding session that ceiling is 4096 tokens, roughly 13 KB of dense
-  source.
+  On a coding session that ceiling is 8192 tokens with the 1.5B coder, roughly
+  20 KB of dense source, and 4096 with the 0.5B, roughly 10 KB. The reply's
+  tokens come out of the same window.
 
 ## Settings (`[S]`)
 
