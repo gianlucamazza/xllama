@@ -81,9 +81,10 @@ Time for one recall question, from request to the end of the answer:
 | `kvsnap`     | PASS                   | Cold prefill 5386 tokens; back from another chat, 20 tokens. Snapshot 147.4 MB                   |
 | `coderpaste` | PASS on the second run | 6393 tokens of source answered, prefill 80.4 s. 19411 tokens refused, and the app stayed open    |
 
-- The first `coderpaste` run failed because the payload was sized wrong: 7989 tokens plus the
-  128-token reply did not fit, and the app refused it with its usual message. The second run used
-  16,000 characters instead of 20,000. The check did not change.
+- The first `coderpaste` run failed because the payload was sized wrong. The app keeps at least 251
+  tokens for the reply, more than the 128 its message names, so 7941 is the longest prompt at 8192.
+  The payload had 7989 and was refused. The second run used 16,000 characters instead of 20,000. The
+  check did not change.
 - **Snapshots stop at about 7,000 tokens.** A snapshot takes 28 KiB per token, and the app refuses one
   over 192 MB. Coming back to a longer chat should read it all again. This is calculated, not run.
 - The gates in the repository are sized for a 2048 window, and `coderpaste` for the 0.5B coder at 4096. This run used a temporary copy sized for 8192: 112 seed messages for `longchat`, 170 for
