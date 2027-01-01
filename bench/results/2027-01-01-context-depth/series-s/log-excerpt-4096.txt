@@ -1,0 +1,46 @@
+# sweep, target 120 tokens
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 320 MB
+[xllama] ws after d3d12 init: 120 MB
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 156 MB in use
+[xllama] ws after model load: 1171 MB
+[xllama] ws after context: 1333 MB
+[xllama] session D3D12 memory: n_ctx=4096 context_bytes=0 compute_bytes=76622336 dxgi_available=1 dxgi_current_mb=1090 dxgi_budget_mb=3801
+[xllama] session generate: n=8 prefill=185.1ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=186.5ms decode=159.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=8 prefill=976.9ms (170 tok) reuse=0 drafted=0 spec_accept=0 ttft=978.2ms decode=170.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=8 prefill=62.7ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=64.1ms decode=165.1ms peak_ws_mb=1379 n_ctx=4096
+# sweep, target 2250 tokens
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 317 MB
+[xllama] ws after d3d12 init: 118 MB
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 159 MB in use
+[xllama] ws after model load: 1170 MB
+[xllama] ws after context: 1333 MB
+[xllama] session D3D12 memory: n_ctx=4096 context_bytes=0 compute_bytes=76622336 dxgi_available=1 dxgi_current_mb=1090 dxgi_budget_mb=3801
+[xllama] session generate: n=8 prefill=169.0ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=170.5ms decode=154.6ms peak_ws_mb=1376 n_ctx=4096
+[xllama] session generate: n=8 prefill=14227.5ms (2295 tok) reuse=0 drafted=0 spec_accept=0 ttft=14228.9ms decode=227.2ms peak_ws_mb=1376 n_ctx=4096
+[xllama] session generate: n=8 prefill=156.9ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=158.2ms decode=215.1ms peak_ws_mb=1376 n_ctx=4096
+# long GUI chat
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 321 MB
+[xllama] ws after d3d12 init: 119 MB
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 158 MB in use
+[xllama] ws after model load: 1163 MB
+[xllama] ws after context: 1333 MB
+[xllama] session D3D12 memory: n_ctx=4096 context_bytes=0 compute_bytes=76622336 dxgi_available=1 dxgi_current_mb=1094 dxgi_budget_mb=3801
+[xllama] session: can_shift=0 (memory_can_shift=1 n_swa=256) prefix_snapshot=1
+[xllama] session generate: n=227 prefill=25310.7ms (3707 tok) reuse=0 drafted=0 spec_accept=0 ttft=25312.4ms decode=12982.0ms peak_ws_mb=1380 n_ctx=4096
+[xllama] session generate: n=86 prefill=726.6ms (76 tok) reuse=1 drafted=0 spec_accept=0 ttft=727.7ms decode=4902.2ms peak_ws_mb=1380 n_ctx=4096
+[xllama] session generate: context full: kv=4096 + delta=84 exceeds n_ctx=4096
+[xllama] KV reuse failed, retrying with full prefill
+[xllama] session: KV rewind unsupported (hybrid cache) — full re-prefill (#170): common=22 resident=4096 prompt=3762
+[xllama] session generate: n=256 prefill=26153.4ms (3762 tok) reuse=0 drafted=0 spec_accept=0 ttft=26154.5ms decode=15101.5ms peak_ws_mb=1380 n_ctx=4096
+[xllama] session generate: context full: kv=4018 + delta=84 exceeds n_ctx=4096
+[xllama] KV reuse failed, retrying with full prefill
+[xllama] session: KV rewind unsupported (hybrid cache) — full re-prefill (#170): common=22 resident=4018 prompt=3692
+[xllama] session generate: n=256 prefill=25689.5ms (3692 tok) reuse=0 drafted=0 spec_accept=0 ttft=25690.7ms decode=14728.0ms peak_ws_mb=1380 n_ctx=4096
+[xllama] session generate: n=64 prefill=704.3ms (84 tok) reuse=1 drafted=0 spec_accept=0 ttft=705.6ms decode=4426.2ms peak_ws_mb=1380 n_ctx=4096
+[xllama] session generate: context full: kv=4096 + delta=17 exceeds n_ctx=4096
+[xllama] KV reuse failed, retrying with full prefill
+[xllama] session: KV prefix snapshot restored — 2048 of 3835 tokens (hybrid)
+[xllama] session generate: n=256 prefill=13096.2ms (1787 tok) reuse=0 drafted=0 spec_accept=0 ttft=13097.6ms decode=15847.7ms peak_ws_mb=1383 n_ctx=4096

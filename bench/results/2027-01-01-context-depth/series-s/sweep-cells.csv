@@ -1,0 +1,5 @@
+cell,model,n_ctx,target_tokens,load_status,prompt_status,prompt_tokens,first_content_ms,done_ms,max_private_ws_mb,detail
+lfm3-1.7b-4096-120,lfm3-1.7b,4096,120,200,200,170,,1206.872,1307,stream: ValueError: no content delta before [DONE]
+lfm3-1.7b-4096-2250,lfm3-1.7b,4096,2250,200,200,2295,,14490.017,1273,stream: ValueError: no content delta before [DONE]
+lfm3-1.7b-8192-120,lfm3-1.7b,8192,120,200,200,170,,1173.297,1355,stream: ValueError: no content delta before [DONE]
+lfm3-1.7b-8192-6300,lfm3-1.7b,8192,6300,200,200,6326,,49244.514,1373,stream: ValueError: no content delta before [DONE]
