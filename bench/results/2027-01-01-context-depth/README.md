@@ -47,7 +47,7 @@ windows tested, is 8192. 16384 has no Series S run, and its host run is incomple
 | Prefill of an almost full window         | ≤ 120 s   | 25.3 s (3707 tokens, 91 %) | 63.3 s (7907 tokens, 97 %) |
 | 170-token prompt, client time to the end | no worse  |                     1.21 s |                     1.17 s |
 | Host memory estimate                     | see below |                    1230 MB |                    1334 MB |
-| Working set after the context            | —         |                    1333 MB |               1421–1430 MB |
+| Working set after the context            | —         |                    1333 MB |               1421–1443 MB |
 
 **The estimate bar is not met as written.** #815 asks for a host estimate at or above the working
 set after the context. It is about 100 MB below it at both windows, including the shipped 4096. The
@@ -87,6 +87,8 @@ at 4096 and 112 at 8192; the follow-up questions and the log checks were unchang
 - `series-s/sweep-cells.csv`: `scripts/measure-nctx-sweep.sh`, 8-token replies
 - `series-s/log-excerpt-4096.txt`, `series-s/log-excerpt-8192.txt`: memory, prefill and reuse lines of
   `xllama.log` from the sweep and the long chat
+- `series-s/log-excerpt-recall.txt`: memory and generation lines of the sweep and of the 200 recall
+  questions; the peak there is 1379 MB at 4096 and 1451 MB at 8192
 
 The prompts hold SciFact text and stay outside the repository. `fixture_sha256` in each row
 identifies them.

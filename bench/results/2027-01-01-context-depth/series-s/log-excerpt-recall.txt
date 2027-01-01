@@ -1,0 +1,236 @@
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 172 MB in use
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 156 MB in use
+[xllama] ws after context: 1333 MB
+[xllama] session generate: n=8 prefill=185.1ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=186.5ms decode=159.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=8 prefill=976.9ms (170 tok) reuse=0 drafted=0 spec_accept=0 ttft=978.2ms decode=170.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=8 prefill=62.7ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=64.1ms decode=165.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 159 MB in use
+[xllama] ws after context: 1333 MB
+[xllama] session generate: n=8 prefill=169.0ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=170.5ms decode=154.6ms peak_ws_mb=1376 n_ctx=4096
+[xllama] session generate: n=8 prefill=14227.5ms (2295 tok) reuse=0 drafted=0 spec_accept=0 ttft=14228.9ms decode=227.2ms peak_ws_mb=1376 n_ctx=4096
+[xllama] session generate: n=8 prefill=156.9ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=158.2ms decode=215.1ms peak_ws_mb=1376 n_ctx=4096
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 262144) host 1334 MB (weights 994, context 177, compute 163), device 1154 MB, 158 MB in use
+[xllama] ws after context: 1429 MB
+[xllama] session generate: n=8 prefill=169.1ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=170.9ms decode=156.7ms peak_ws_mb=1430 n_ctx=8192
+[xllama] session generate: n=8 prefill=973.4ms (170 tok) reuse=0 drafted=0 spec_accept=0 ttft=974.8ms decode=168.3ms peak_ws_mb=1431 n_ctx=8192
+[xllama] session generate: n=8 prefill=63.5ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=64.8ms decode=163.9ms peak_ws_mb=1431 n_ctx=8192
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 262144) host 1334 MB (weights 994, context 177, compute 163), device 1154 MB, 156 MB in use
+[xllama] ws after context: 1430 MB
+[xllama] session generate: n=8 prefill=169.2ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=170.5ms decode=156.3ms peak_ws_mb=1432 n_ctx=8192
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 128 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 262144) host 1334 MB (weights 994, context 177, compute 163), device 1154 MB, 156 MB in use
+[xllama] ws after context: 1421 MB
+[xllama] session generate: n=8 prefill=45686.2ms (6326 tok) reuse=0 drafted=0 spec_accept=0 ttft=45687.8ms decode=469.0ms peak_ws_mb=1447 n_ctx=8192
+[xllama] session generate: n=8 prefill=371.2ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=372.6ms decode=455.2ms peak_ws_mb=1448 n_ctx=8192
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 105 MB in use
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 102 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 262144) host 1334 MB (weights 994, context 177, compute 163), device 1154 MB, 158 MB in use
+[xllama] ws after context: 1429 MB
+[xllama] session generate: n=8 prefill=164.4ms (24 tok) reuse=0 drafted=0 spec_accept=0 ttft=165.5ms decode=152.2ms peak_ws_mb=1430 n_ctx=8192
+[xllama] session generate: n=241 prefill=46298.2ms (6379 tok) reuse=0 drafted=0 spec_accept=0 ttft=46298.9ms decode=14170.9ms peak_ws_mb=1450 n_ctx=8192
+[xllama] session generate: n=101 prefill=18992.9ms (2299 tok) reuse=0 drafted=0 spec_accept=0 ttft=18993.4ms decode=5914.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=126 prefill=19047.3ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19047.8ms decode=7386.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=124 prefill=19049.3ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19049.8ms decode=7267.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=287 prefill=19024.5ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19025.0ms decode=16874.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=105 prefill=46272.7ms (6392 tok) reuse=0 drafted=0 spec_accept=0 ttft=46273.3ms decode=6166.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=113 prefill=19018.6ms (2298 tok) reuse=0 drafted=0 spec_accept=0 ttft=19019.2ms decode=6611.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=102 prefill=18976.2ms (2296 tok) reuse=0 drafted=0 spec_accept=0 ttft=18976.7ms decode=5959.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=118 prefill=19012.1ms (2298 tok) reuse=0 drafted=0 spec_accept=0 ttft=19012.7ms decode=6912.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=122 prefill=19032.1ms (2297 tok) reuse=0 drafted=0 spec_accept=0 ttft=19032.6ms decode=7146.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=230 prefill=46283.7ms (6383 tok) reuse=0 drafted=0 spec_accept=0 ttft=46284.2ms decode=13501.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=195 prefill=18968.6ms (2288 tok) reuse=0 drafted=0 spec_accept=0 ttft=18969.2ms decode=11416.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=153 prefill=18914.0ms (2287 tok) reuse=0 drafted=0 spec_accept=0 ttft=18914.6ms decode=8952.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=126 prefill=18967.8ms (2288 tok) reuse=0 drafted=0 spec_accept=0 ttft=18968.3ms decode=7361.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=218 prefill=18921.5ms (2287 tok) reuse=0 drafted=0 spec_accept=0 ttft=18922.0ms decode=12754.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=85 prefill=46304.7ms (6386 tok) reuse=0 drafted=0 spec_accept=0 ttft=46305.3ms decode=4981.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=435 prefill=18989.1ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18989.6ms decode=25734.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=264 prefill=18997.8ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18998.3ms decode=15443.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=104 prefill=18980.3ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18980.9ms decode=6061.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=261 prefill=18990.0ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18990.6ms decode=15277.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=218 prefill=46374.5ms (6395 tok) reuse=0 drafted=0 spec_accept=0 ttft=46375.0ms decode=12817.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=308 prefill=19037.2ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19037.8ms decode=18107.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=138 prefill=19055.4ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19056.0ms decode=8079.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=139 prefill=19041.6ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19042.2ms decode=8146.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=108 prefill=18988.8ms (2299 tok) reuse=0 drafted=0 spec_accept=0 ttft=18989.4ms decode=6324.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=266 prefill=46271.1ms (6381 tok) reuse=0 drafted=0 spec_accept=0 ttft=46271.6ms decode=15615.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=125 prefill=18868.0ms (2283 tok) reuse=0 drafted=0 spec_accept=0 ttft=18868.5ms decode=7299.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=145 prefill=18925.0ms (2285 tok) reuse=0 drafted=0 spec_accept=0 ttft=18925.6ms decode=8474.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=128 prefill=18882.2ms (2284 tok) reuse=0 drafted=0 spec_accept=0 ttft=18882.8ms decode=7486.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=133 prefill=18897.0ms (2283 tok) reuse=0 drafted=0 spec_accept=0 ttft=18897.5ms decode=7776.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=125 prefill=46381.4ms (6397 tok) reuse=0 drafted=0 spec_accept=0 ttft=46382.0ms decode=7354.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=170 prefill=19021.3ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19021.8ms decode=9962.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=142 prefill=19032.2ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19032.7ms decode=8323.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=167 prefill=19023.7ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19024.2ms decode=9789.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=120 prefill=19066.6ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19067.1ms decode=7012.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=124 prefill=46478.1ms (6397 tok) reuse=0 drafted=0 spec_accept=0 ttft=46478.7ms decode=7285.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=118 prefill=19080.8ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19081.4ms decode=6903.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=1069 prefill=19074.8ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19075.3ms decode=65201.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=105 prefill=19043.3ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19043.8ms decode=6141.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=123 prefill=19055.9ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19056.4ms decode=7207.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=110 prefill=46291.9ms (6376 tok) reuse=0 drafted=0 spec_accept=0 ttft=46292.5ms decode=6433.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=110 prefill=18908.4ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=18908.9ms decode=6410.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=96 prefill=18919.4ms (2280 tok) reuse=0 drafted=0 spec_accept=0 ttft=18920.0ms decode=5598.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=123 prefill=18958.6ms (2279 tok) reuse=0 drafted=0 spec_accept=0 ttft=18959.2ms decode=7165.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=131 prefill=18914.3ms (2279 tok) reuse=0 drafted=0 spec_accept=0 ttft=18914.8ms decode=7635.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=618 prefill=46361.2ms (6388 tok) reuse=0 drafted=0 spec_accept=0 ttft=46361.8ms decode=36993.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=660 prefill=19004.3ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=19004.9ms decode=39484.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=186 prefill=18964.5ms (2293 tok) reuse=0 drafted=0 spec_accept=0 ttft=18965.1ms decode=10885.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=244 prefill=18981.6ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=18982.1ms decode=14285.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=162 prefill=19001.8ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=19002.4ms decode=9470.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=362 prefill=46318.8ms (6381 tok) reuse=0 drafted=0 spec_accept=0 ttft=46319.4ms decode=21373.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=153 prefill=18905.5ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=18906.1ms decode=8938.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=161 prefill=18943.3ms (2285 tok) reuse=0 drafted=0 spec_accept=0 ttft=18943.8ms decode=9417.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=150 prefill=18948.1ms (2285 tok) reuse=0 drafted=0 spec_accept=0 ttft=18948.6ms decode=8773.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=134 prefill=18901.8ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=18902.3ms decode=7848.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=95 prefill=46255.6ms (6375 tok) reuse=0 drafted=0 spec_accept=0 ttft=46256.1ms decode=5553.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=107 prefill=18918.3ms (2279 tok) reuse=0 drafted=0 spec_accept=0 ttft=18919.0ms decode=6237.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=119 prefill=18912.4ms (2279 tok) reuse=0 drafted=0 spec_accept=0 ttft=18913.0ms decode=6942.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=152 prefill=18849.9ms (2278 tok) reuse=0 drafted=0 spec_accept=0 ttft=18850.4ms decode=8878.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=124 prefill=18891.9ms (2279 tok) reuse=0 drafted=0 spec_accept=0 ttft=18892.5ms decode=7248.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=229 prefill=46353.6ms (6392 tok) reuse=0 drafted=0 spec_accept=0 ttft=46354.1ms decode=13447.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=358 prefill=19045.4ms (2295 tok) reuse=0 drafted=0 spec_accept=0 ttft=19045.9ms decode=21131.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=354 prefill=19030.9ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=19031.5ms decode=20870.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=110 prefill=19000.8ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=19001.3ms decode=6421.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=220 prefill=19001.7ms (2295 tok) reuse=0 drafted=0 spec_accept=0 ttft=19002.3ms decode=12878.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=94 prefill=46345.5ms (6388 tok) reuse=0 drafted=0 spec_accept=0 ttft=46346.1ms decode=5522.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=99 prefill=19024.2ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=19024.8ms decode=5791.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=168 prefill=18957.0ms (2290 tok) reuse=0 drafted=0 spec_accept=0 ttft=18957.5ms decode=9829.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=144 prefill=18971.5ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=18972.0ms decode=8424.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=139 prefill=18940.0ms (2290 tok) reuse=0 drafted=0 spec_accept=0 ttft=18940.6ms decode=8125.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=111 prefill=46350.6ms (6378 tok) reuse=0 drafted=0 spec_accept=0 ttft=46351.2ms decode=6499.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=135 prefill=18908.3ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=18908.9ms decode=7886.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=106 prefill=18911.3ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=18911.8ms decode=6181.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=233 prefill=18970.5ms (2282 tok) reuse=0 drafted=0 spec_accept=0 ttft=18971.0ms decode=13625.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=688 prefill=18901.1ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=18901.7ms decode=41134.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=117 prefill=46407.4ms (6389 tok) reuse=0 drafted=0 spec_accept=0 ttft=46408.0ms decode=6880.9ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=135 prefill=18955.2ms (2293 tok) reuse=0 drafted=0 spec_accept=0 ttft=18955.7ms decode=7906.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=138 prefill=18944.4ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=18944.9ms decode=8065.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=150 prefill=18949.5ms (2293 tok) reuse=0 drafted=0 spec_accept=0 ttft=18950.0ms decode=8781.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=395 prefill=18970.7ms (2293 tok) reuse=0 drafted=0 spec_accept=0 ttft=18971.2ms decode=23364.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=134 prefill=46374.7ms (6398 tok) reuse=0 drafted=0 spec_accept=0 ttft=46375.3ms decode=7884.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=98 prefill=19081.2ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19081.8ms decode=5731.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=180 prefill=19113.9ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=19114.4ms decode=10565.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=96 prefill=19053.9ms (2302 tok) reuse=0 drafted=0 spec_accept=0 ttft=19054.5ms decode=5632.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=113 prefill=19097.3ms (2303 tok) reuse=0 drafted=0 spec_accept=0 ttft=19097.8ms decode=6621.5ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=105 prefill=46404.5ms (6395 tok) reuse=0 drafted=0 spec_accept=0 ttft=46405.0ms decode=6165.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=134 prefill=19073.3ms (2298 tok) reuse=0 drafted=0 spec_accept=0 ttft=19073.8ms decode=7854.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=141 prefill=19077.9ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19078.4ms decode=8270.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=130 prefill=19020.1ms (2298 tok) reuse=0 drafted=0 spec_accept=0 ttft=19020.7ms decode=7616.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=147 prefill=19045.2ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=19045.9ms decode=8614.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=254 prefill=46381.2ms (6387 tok) reuse=0 drafted=0 spec_accept=0 ttft=46381.8ms decode=14913.3ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=182 prefill=18984.3ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18984.9ms decode=10636.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=148 prefill=18955.9ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=18956.4ms decode=8648.6ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=140 prefill=18998.2ms (2291 tok) reuse=0 drafted=0 spec_accept=0 ttft=18998.7ms decode=8177.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=141 prefill=18949.2ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=18949.7ms decode=8237.8ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=104 prefill=46314.0ms (6383 tok) reuse=0 drafted=0 spec_accept=0 ttft=46314.5ms decode=6083.2ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=461 prefill=18903.6ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=18904.2ms decode=27320.0ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=409 prefill=18921.2ms (2287 tok) reuse=0 drafted=0 spec_accept=0 ttft=18921.8ms decode=24176.1ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=141 prefill=18918.1ms (2287 tok) reuse=0 drafted=0 spec_accept=0 ttft=18918.6ms decode=8245.4ms peak_ws_mb=1451 n_ctx=8192
+[xllama] session generate: n=96 prefill=18902.9ms (2287 tok) reuse=0 drafted=0 spec_accept=0 ttft=18903.5ms decode=5606.7ms peak_ws_mb=1451 n_ctx=8192
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 102 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 262144) host 1230 MB (weights 994, context 89, compute 147), device 1138 MB, 158 MB in use
+[xllama] ws after context: 1332 MB
+[xllama] session generate: n=8 prefill=164.6ms (24 tok) reuse=0 drafted=0 spec_accept=0 ttft=165.6ms decode=163.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=327 prefill=14033.9ms (2263 tok) reuse=0 drafted=0 spec_accept=0 ttft=14034.8ms decode=9131.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=1712.8ms (231 tok) reuse=0 drafted=0 spec_accept=0 ttft=1713.4ms decode=61350.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=124 prefill=1704.7ms (232 tok) reuse=0 drafted=0 spec_accept=0 ttft=1705.2ms decode=3284.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=152 prefill=1702.5ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1703.1ms decode=4030.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=280 prefill=1700.0ms (232 tok) reuse=0 drafted=0 spec_accept=0 ttft=1700.6ms decode=7533.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=113 prefill=14156.8ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=14157.6ms decode=3092.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=361 prefill=1764.0ms (240 tok) reuse=0 drafted=0 spec_accept=0 ttft=1764.6ms decode=9789.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=203 prefill=1734.4ms (238 tok) reuse=0 drafted=0 spec_accept=0 ttft=1734.9ms decode=5425.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=218 prefill=1763.0ms (240 tok) reuse=0 drafted=0 spec_accept=0 ttft=1763.6ms decode=5820.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=162 prefill=1733.7ms (239 tok) reuse=0 drafted=0 spec_accept=0 ttft=1734.2ms decode=4317.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=957 prefill=14099.4ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=14100.0ms decode=29022.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=1728.2ms (234 tok) reuse=0 drafted=0 spec_accept=0 ttft=1728.7ms decode=61423.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=1708.7ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1709.3ms decode=61460.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=101 prefill=1728.2ms (234 tok) reuse=0 drafted=0 spec_accept=0 ttft=1728.8ms decode=2672.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=80 prefill=1707.0ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1707.6ms decode=2121.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=14145.5ms (2282 tok) reuse=0 drafted=0 spec_accept=0 ttft=14146.0ms decode=62519.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=1719.1ms (235 tok) reuse=0 drafted=0 spec_accept=0 ttft=1719.6ms decode=61511.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=342 prefill=1724.2ms (235 tok) reuse=0 drafted=0 spec_accept=0 ttft=1724.7ms decode=9239.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=211 prefill=1717.1ms (235 tok) reuse=0 drafted=0 spec_accept=0 ttft=1717.7ms decode=5616.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=114 prefill=1718.4ms (235 tok) reuse=0 drafted=0 spec_accept=0 ttft=1719.0ms decode=3032.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=177 prefill=14123.3ms (2281 tok) reuse=0 drafted=0 spec_accept=0 ttft=14123.9ms decode=4875.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=370 prefill=1730.3ms (234 tok) reuse=0 drafted=0 spec_accept=0 ttft=1730.9ms decode=10052.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=265 prefill=1713.4ms (235 tok) reuse=0 drafted=0 spec_accept=0 ttft=1713.9ms decode=7109.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=137 prefill=1728.3ms (234 tok) reuse=0 drafted=0 spec_accept=0 ttft=1728.9ms decode=3622.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=207 prefill=1701.9ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1702.4ms decode=5522.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=474 prefill=14201.6ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=14202.2ms decode=13482.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=235 prefill=1767.3ms (244 tok) reuse=0 drafted=0 spec_accept=0 ttft=1767.8ms decode=6285.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=212 prefill=1792.8ms (246 tok) reuse=0 drafted=0 spec_accept=0 ttft=1793.3ms decode=5667.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=294 prefill=1768.7ms (245 tok) reuse=0 drafted=0 spec_accept=0 ttft=1769.2ms decode=7936.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=278 prefill=1770.9ms (244 tok) reuse=0 drafted=0 spec_accept=0 ttft=1771.5ms decode=7484.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=258 prefill=14240.5ms (2300 tok) reuse=0 drafted=0 spec_accept=0 ttft=14241.0ms decode=7174.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=549 prefill=1809.7ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1810.2ms decode=15295.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=382 prefill=1827.2ms (252 tok) reuse=0 drafted=0 spec_accept=0 ttft=1827.8ms decode=10458.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=334 prefill=1803.4ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1804.0ms decode=9084.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=401 prefill=1812.0ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1812.6ms decode=10939.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=359 prefill=14154.7ms (2289 tok) reuse=0 drafted=0 spec_accept=0 ttft=14155.3ms decode=10070.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=480 prefill=1755.3ms (241 tok) reuse=0 drafted=0 spec_accept=0 ttft=1755.9ms decode=13188.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=264 prefill=1752.9ms (241 tok) reuse=0 drafted=0 spec_accept=0 ttft=1753.5ms decode=7085.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=385 prefill=1749.4ms (241 tok) reuse=0 drafted=0 spec_accept=0 ttft=1749.9ms decode=10469.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=234 prefill=1762.8ms (240 tok) reuse=0 drafted=0 spec_accept=0 ttft=1763.4ms decode=6256.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=229 prefill=14226.1ms (2297 tok) reuse=0 drafted=0 spec_accept=0 ttft=14226.6ms decode=6339.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=166 prefill=1821.6ms (250 tok) reuse=0 drafted=0 spec_accept=0 ttft=1822.1ms decode=4419.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=214 prefill=1818.7ms (249 tok) reuse=0 drafted=0 spec_accept=0 ttft=1819.2ms decode=5714.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=304 prefill=1785.5ms (248 tok) reuse=0 drafted=0 spec_accept=0 ttft=1786.0ms decode=8212.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=205 prefill=1786.1ms (248 tok) reuse=0 drafted=0 spec_accept=0 ttft=1786.7ms decode=5467.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=232 prefill=14138.3ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=14138.9ms decode=6404.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=496 prefill=1770.0ms (240 tok) reuse=0 drafted=0 spec_accept=0 ttft=1770.5ms decode=13655.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=301 prefill=1748.0ms (239 tok) reuse=0 drafted=0 spec_accept=0 ttft=1748.6ms decode=8110.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=759 prefill=1733.0ms (238 tok) reuse=0 drafted=0 spec_accept=0 ttft=1733.6ms decode=21754.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=547 prefill=1760.6ms (240 tok) reuse=0 drafted=0 spec_accept=0 ttft=1761.1ms decode=15213.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=223 prefill=14202.3ms (2294 tok) reuse=0 drafted=0 spec_accept=0 ttft=14202.9ms decode=6171.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=90 prefill=1803.7ms (247 tok) reuse=0 drafted=0 spec_accept=0 ttft=1804.2ms decode=2390.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=78 prefill=1793.1ms (246 tok) reuse=0 drafted=0 spec_accept=0 ttft=1793.7ms decode=2072.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=69 prefill=1796.1ms (246 tok) reuse=0 drafted=0 spec_accept=0 ttft=1796.7ms decode=1819.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=419 prefill=1803.1ms (247 tok) reuse=0 drafted=0 spec_accept=0 ttft=1803.6ms decode=11473.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=179 prefill=14142.3ms (2286 tok) reuse=0 drafted=0 spec_accept=0 ttft=14142.8ms decode=4927.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1792 prefill=1733.6ms (238 tok) reuse=0 drafted=0 spec_accept=0 ttft=1734.2ms decode=61521.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=272 prefill=1736.7ms (238 tok) reuse=0 drafted=0 spec_accept=0 ttft=1737.2ms decode=7317.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=352 prefill=1747.7ms (237 tok) reuse=0 drafted=0 spec_accept=0 ttft=1748.3ms decode=9545.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=270 prefill=1732.9ms (238 tok) reuse=0 drafted=0 spec_accept=0 ttft=1733.5ms decode=7257.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=234 prefill=14138.3ms (2282 tok) reuse=0 drafted=0 spec_accept=0 ttft=14138.9ms decode=6463.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=474 prefill=1704.4ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1704.9ms decode=13033.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=366 prefill=1700.0ms (232 tok) reuse=0 drafted=0 spec_accept=0 ttft=1700.6ms decode=9946.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=168 prefill=1697.9ms (232 tok) reuse=0 drafted=0 spec_accept=0 ttft=1698.4ms decode=4471.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=218 prefill=1698.4ms (233 tok) reuse=0 drafted=0 spec_accept=0 ttft=1698.9ms decode=5842.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=307 prefill=14094.9ms (2276 tok) reuse=0 drafted=0 spec_accept=0 ttft=14095.5ms decode=8552.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=196 prefill=1667.6ms (227 tok) reuse=0 drafted=0 spec_accept=0 ttft=1668.2ms decode=5213.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=301 prefill=1664.5ms (226 tok) reuse=0 drafted=0 spec_accept=0 ttft=1665.0ms decode=8096.0ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=90 prefill=1698.1ms (228 tok) reuse=0 drafted=0 spec_accept=0 ttft=1698.6ms decode=2378.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=196 prefill=1665.2ms (226 tok) reuse=0 drafted=0 spec_accept=0 ttft=1665.7ms decode=5228.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=297 prefill=14227.2ms (2298 tok) reuse=0 drafted=0 spec_accept=0 ttft=14227.8ms decode=8298.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=458 prefill=1814.1ms (249 tok) reuse=0 drafted=0 spec_accept=0 ttft=1814.7ms decode=12579.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=420 prefill=1816.4ms (249 tok) reuse=0 drafted=0 spec_accept=0 ttft=1817.0ms decode=11494.6ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=224 prefill=1818.1ms (250 tok) reuse=0 drafted=0 spec_accept=0 ttft=1818.6ms decode=5968.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=336 prefill=1811.0ms (249 tok) reuse=0 drafted=0 spec_accept=0 ttft=1811.6ms decode=9143.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=683 prefill=14209.0ms (2299 tok) reuse=0 drafted=0 spec_accept=0 ttft=14209.6ms decode=19934.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=207 prefill=1800.6ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1801.1ms decode=5523.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=131 prefill=1819.3ms (250 tok) reuse=0 drafted=0 spec_accept=0 ttft=1819.9ms decode=3484.3ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=150 prefill=1803.9ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1804.4ms decode=3982.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=209 prefill=1804.9ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1805.5ms decode=5588.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=188 prefill=14238.5ms (2301 tok) reuse=0 drafted=0 spec_accept=0 ttft=14239.1ms decode=5169.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=365 prefill=1831.1ms (252 tok) reuse=0 drafted=0 spec_accept=0 ttft=1831.6ms decode=9942.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=242 prefill=1829.0ms (252 tok) reuse=0 drafted=0 spec_accept=0 ttft=1829.5ms decode=6479.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=182 prefill=1832.8ms (253 tok) reuse=0 drafted=0 spec_accept=0 ttft=1833.4ms decode=4847.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=302 prefill=1820.1ms (254 tok) reuse=0 drafted=0 spec_accept=0 ttft=1820.7ms decode=8177.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=212 prefill=14225.6ms (2297 tok) reuse=0 drafted=0 spec_accept=0 ttft=14226.1ms decode=5858.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=432 prefill=1783.4ms (248 tok) reuse=0 drafted=0 spec_accept=0 ttft=1784.0ms decode=11872.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=634 prefill=1820.4ms (250 tok) reuse=0 drafted=0 spec_accept=0 ttft=1821.0ms decode=17949.9ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=74 prefill=1791.8ms (248 tok) reuse=0 drafted=0 spec_accept=0 ttft=1792.4ms decode=1956.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=107 prefill=1820.4ms (250 tok) reuse=0 drafted=0 spec_accept=0 ttft=1820.9ms decode=2838.2ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=503 prefill=14212.8ms (2299 tok) reuse=0 drafted=0 spec_accept=0 ttft=14213.3ms decode=14355.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=277 prefill=1803.4ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1803.9ms decode=7462.5ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=1341 prefill=1830.9ms (252 tok) reuse=0 drafted=0 spec_accept=0 ttft=1831.4ms decode=42703.4ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=371 prefill=1804.0ms (251 tok) reuse=0 drafted=0 spec_accept=0 ttft=1804.6ms decode=10124.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=174 prefill=1826.8ms (252 tok) reuse=0 drafted=0 spec_accept=0 ttft=1827.4ms decode=4618.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=136 prefill=14177.2ms (2292 tok) reuse=0 drafted=0 spec_accept=0 ttft=14177.7ms decode=3716.8ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=192 prefill=1778.2ms (243 tok) reuse=0 drafted=0 spec_accept=0 ttft=1778.8ms decode=5111.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=274 prefill=1770.2ms (244 tok) reuse=0 drafted=0 spec_accept=0 ttft=1770.8ms decode=7370.1ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=569 prefill=1767.5ms (244 tok) reuse=0 drafted=0 spec_accept=0 ttft=1768.0ms decode=15918.7ms peak_ws_mb=1379 n_ctx=4096
+[xllama] session generate: n=469 prefill=1768.8ms (244 tok) reuse=0 drafted=0 spec_accept=0 ttft=1769.4ms decode=12932.0ms peak_ws_mb=1379 n_ctx=4096
