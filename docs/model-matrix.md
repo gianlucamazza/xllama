@@ -156,7 +156,8 @@ shift: about 62 s at 8192 and up to 26 s at 4096
 ([`2027-01-01-context-depth/`](../bench/results/2027-01-01-context-depth/README.md)).
 
 The same test on three more models, Series S only: `qwen25-coder-1.5b` passes at 4096 (100 of 100) and
-at 8192 (97 of 100). `lfm25-350m` passes at 2048 (96 of 100) and fails at 4096 (79 of 100).
+at 8192 (97 of 100), and opens at `n_ctx` 8192, up from 4096. An almost full window takes 106 s to read,
+against a limit of 120 s. `lfm25-350m` passes at 2048 (96 of 100) and fails at 4096 (79 of 100).
 `lfm25-1.2b-instruct` passes at 2048 (84 of 100) and **fails at its catalogue window of 4096** (62 of
 100): it gives the code of another archive in the same text. Question order does not change its answers,
 and the CPU gives 63 of 100, so the limit is the model's. Its window stays at 4096, which tool clients
