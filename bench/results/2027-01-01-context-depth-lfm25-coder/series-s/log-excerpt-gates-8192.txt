@@ -1,0 +1,46 @@
+## longchat
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 124 MB in use
+[xllama] ws after context: 1329 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] session generate: n=12 prefill=106132.2ms (7897 tok) reuse=0 drafted=0 spec_accept=0 ttft=106134.1ms decode=2249.9ms peak_ws_mb=1411 n_ctx=8192
+[xllama] session generate: n=54 prefill=2422.2ms (73 tok) reuse=1 drafted=0 spec_accept=0 ttft=2423.1ms decode=10883.9ms peak_ws_mb=1414 n_ctx=8192
+[xllama] session generate: n=16 prefill=2075.0ms (82 tok) reuse=1 drafted=0 spec_accept=0 ttft=2076.1ms decode=2884.9ms peak_ws_mb=1414 n_ctx=8192
+[xllama] session: context shift — evicted 4089 tokens past keep=12, kv now 4045 of 8192 (#169)
+[xllama] session generate: n=9 prefill=1640.8ms (82 tok) reuse=1 drafted=0 spec_accept=0 ttft=1641.9ms decode=737.1ms peak_ws_mb=1414 n_ctx=8192
+[xllama] session generate: n=8 prefill=1594.8ms (82 tok) reuse=1 drafted=0 spec_accept=0 ttft=1595.9ms decode=672.9ms peak_ws_mb=1414 n_ctx=8192
+[xllama] session generate: n=11 prefill=613.4ms (16 tok) reuse=1 drafted=0 spec_accept=0 ttft=614.3ms decode=1532.4ms peak_ws_mb=1414 n_ctx=8192
+## kvsnap
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 122 MB in use
+[xllama] ws after context: 1336 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] session generate: n=1 prefill=64922.4ms (5386 tok) reuse=0 drafted=0 spec_accept=0 ttft=64923.5ms decode=67.2ms peak_ws_mb=1418 n_ctx=8192
+[xllama] session: KV state saved — 5387 tokens, 147.4 MB (#170b)
+[xllama] session: KV prefix reuse — kept 15 of 23 tokens (#170)
+[xllama] session generate: n=1 prefill=132.9ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=133.3ms decode=36.3ms peak_ws_mb=1553 n_ctx=8192
+[xllama] KV snapshot restored (#170b)
+[xllama] session: KV prefix reuse — kept 5387 of 5407 tokens (#170)
+[xllama] session generate: n=1 prefill=779.2ms (20 tok) reuse=0 drafted=0 spec_accept=0 ttft=779.7ms decode=66.7ms peak_ws_mb=1563 n_ctx=8192
+## coderpaste A, first payload (too long)
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 122 MB in use
+[xllama] ws after context: 1310 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] chat: prompt too long: the final user message needs 7989 tokens plus 128 for the reply, but n_ctx is 8192
+## coderpaste B, first run
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 139 MB in use
+[xllama] ws after context: 1324 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] chat: prompt too long: the final user message needs 19411 tokens plus 128 for the reply, but n_ctx is 8192
+## coderpaste A, second payload
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 123 MB in use
+[xllama] ws after context: 1309 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] session generate: n=100 prefill=80350.0ms (6393 tok) reuse=0 drafted=0 spec_accept=0 ttft=80351.2ms decode=10173.6ms peak_ws_mb=1402 n_ctx=8192
+## coderpaste B, second run
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 141 MB in use
+[xllama] ws after context: 1322 MB
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=0
+[xllama] chat: prompt too long: the final user message needs 19411 tokens plus 128 for the reply, but n_ctx is 8192

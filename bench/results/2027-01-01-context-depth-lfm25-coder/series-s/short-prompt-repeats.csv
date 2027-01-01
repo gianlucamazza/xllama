@@ -1,0 +1,7 @@
+round,cell,model,n_ctx,target_tokens,load_status,prompt_status,prompt_tokens,first_content_ms,done_ms,max_private_ws_mb,detail
+1,qwen25-coder-1.5b-4096-120,qwen25-coder-1.5b,4096,120,200,200,183,1561.624,1600.63,1128,
+1,qwen25-coder-1.5b-8192-120,qwen25-coder-1.5b,8192,120,200,200,183,1597.725,1638.141,1253,
+2,qwen25-coder-1.5b-4096-120,qwen25-coder-1.5b,4096,120,200,200,183,1556.729,1596.189,1128,
+2,qwen25-coder-1.5b-8192-120,qwen25-coder-1.5b,8192,120,200,200,183,1560.213,1600.761,1253,
+3,qwen25-coder-1.5b-4096-120,qwen25-coder-1.5b,4096,120,200,200,183,1556.944,1596.218,1128,
+3,qwen25-coder-1.5b-8192-120,qwen25-coder-1.5b,8192,120,200,200,183,1590.516,1601.11,1253,
