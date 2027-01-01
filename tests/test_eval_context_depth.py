@@ -8,9 +8,12 @@ import io
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -463,6 +466,37 @@ class RunTests(unittest.TestCase):
         rows = self.run_host(self.fixture([12]))
         self.assertEqual([(r["status"], r["attempt"]) for r in rows[:2]], [("error", 1), ("ok", 2)])
 
+    def test_an_answer_that_is_not_text_is_retried(self):
+        answers = iter([123456])
+        # The warm-up asks nothing, so it must not use up the bad answer.
+        self.stub.answer = lambda p: next(answers, "nothing") if "Question:" in p else "Hi."
+        rows = self.run_api(self.fixture([12]))
+        self.assertEqual([(r["status"], r["attempt"]) for r in rows[:2]], [("error", 1), ("ok", 2)])
+
+    def test_sigterm_stops_the_server_too(self):
+        pid_file = self.dir / "pid"
+        server = self.dir / "server"
+        server.write_text(f"#!/bin/sh\necho $$ > {pid_file}.tmp\nmv {pid_file}.tmp {pid_file}\n"
+                          "exec sleep 60\n")
+        server.chmod(0o755)
+        run = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts/eval-context-depth.py"), "run", "--fixture",
+             str(self.full), "--gguf", str(self.gguf), "--server", str(server), "--hardware",
+             "test-host", "--out", str(self.out)])
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        deadline = time.monotonic() + 30
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        pid = int(pid_file.read_text())
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(run.wait(timeout=30), 143)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        self.fail("the server outlived the run")
+
     def test_a_dead_server_stops_the_run(self):
         self.stub.close()
         self.addCleanup(setattr, self.stub, "close", lambda: None)
@@ -582,6 +616,17 @@ class RunTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertRegex(text, r"\| 2048 .*\| 100/100 .*\| pass ")
         self.assertIn("Useful context: 2048", text)
+
+    def test_report_leaves_out_a_partial_last_line(self):
+        self.run_host(self.fixture([12]))
+        _, want = self.report(self.out)
+        whole = self.out.read_bytes()
+        self.out.write_bytes(whole + whole[:30])
+        self.assertEqual(self.report(self.out), (0, want))
+        self.assertEqual(self.out.read_bytes(), whole + whole[:30])
+        self.out.write_bytes(whole[:30] + b"\n" + whole)
+        with self.assertRaises(json.JSONDecodeError):
+            self.report(self.out)
 
     def test_build_refuses_a_file_the_catalogue_does_not_pin(self):
         err = io.StringIO()

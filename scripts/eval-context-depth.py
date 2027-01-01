@@ -29,6 +29,7 @@ import dataclasses
 import http.client
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -179,6 +180,12 @@ def load_fixture(spec: dict, path: Path) -> tuple[dict, list[dict]]:
 # --- Runs ---------------------------------------------------------------------
 
 
+def whole_lines(path: Path) -> bytes:
+    """The rows file without the line a killed run left unfinished."""
+    data = path.read_bytes()
+    return data[:data.rfind(b"\n") + 1]
+
+
 class RowLog:
     """The rows file: appends one flushed line at a time and knows what is done."""
 
@@ -186,8 +193,7 @@ class RowLog:
         self.path, self.identity = path, identity
         self.done: set[tuple[str, str]] = set()
         if path.is_file():
-            data = path.read_bytes()
-            whole = data[:data.rfind(b"\n") + 1]
+            whole = whole_lines(path)
             for line in whole.splitlines():
                 row = json.loads(line)
                 for key, value in identity.items():
@@ -195,7 +201,7 @@ class RowLog:
                         raise EvalError(f"{path} holds another run: {key} is {row[key]}, not {value}")
                 if row["status"] == "ok":
                     self.done.add((row["arm"], row["fact_id"]))
-            if len(whole) != len(data):  # killed while writing
+            if len(whole) != path.stat().st_size:  # killed while writing
                 with path.open("r+b") as f:
                     f.truncate(len(whole))
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -244,6 +250,8 @@ class Run:
                     raise ValueError("the document prefix was not reused")
                 if arm == "cold" and reply["cached_tokens"] != 0:
                     raise ValueError("a cold question reused tokens")
+                if not isinstance(reply["answer"], str):
+                    raise TypeError("the answer is not text")
             except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
                 self.log.add({**row, "status": "error", "error": f"{type(e).__name__}: {e}"[:200],
                               "correct": False, "confused": False})
@@ -382,7 +390,7 @@ def report(spec: dict, paths: list[Path]) -> None:
     fixtures: dict[tuple, str] = {}
     weights: dict[tuple, str] = {}
     for path in paths:
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in whole_lines(path).splitlines():
             r = json.loads(line)
             if r["spec_sha256"] != sha256_file(SPEC_PATH):
                 raise EvalError(f"{path} was run with another version of {SPEC_PATH.name}")
@@ -458,6 +466,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    # SIGTERM runs the finally blocks, so the server this script started stops too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         spec = cd.load_spec(SPEC_PATH)
         if args.command == "fetch":
