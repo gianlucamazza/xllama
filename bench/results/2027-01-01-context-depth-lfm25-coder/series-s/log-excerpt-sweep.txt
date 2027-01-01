@@ -1,0 +1,88 @@
+## lfm25-1.2b-instruct-4096-120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 856 MB (weights 662, context 49, compute 145), device 805 MB, 127 MB in use
+[xllama] ws after context: 918 MB
+[xllama] session generate: n=8 prefill=116.0ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=117.1ms decode=95.0ms peak_ws_mb=921 n_ctx=4096
+[xllama] session generate: n=1 prefill=654.5ms (169 tok) reuse=0 drafted=0 spec_accept=0 ttft=655.1ms decode=13.8ms peak_ws_mb=922 n_ctx=4096
+[xllama] session generate: n=1 prefill=40.2ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=40.8ms decode=13.6ms peak_ws_mb=922 n_ctx=4096
+## lfm25-1.2b-instruct-4096-3400
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 856 MB (weights 662, context 49, compute 145), device 805 MB, 127 MB in use
+[xllama] ws after context: 918 MB
+[xllama] session generate: n=8 prefill=116.2ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=117.7ms decode=96.2ms peak_ws_mb=920 n_ctx=4096
+[xllama] session generate: n=8 prefill=15866.5ms (3435 tok) reuse=0 drafted=0 spec_accept=0 ttft=15867.2ms decode=232.1ms peak_ws_mb=925 n_ctx=4096
+[xllama] session generate: n=8 prefill=311.8ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=312.4ms decode=225.4ms peak_ws_mb=925 n_ctx=4096
+## lfm25-1.2b-instruct-8192-120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 128000) host 912 MB (weights 662, context 97, compute 153), device 813 MB, 128 MB in use
+[xllama] ws after context: 970 MB
+[xllama] session generate: n=8 prefill=114.5ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=115.3ms decode=93.9ms peak_ws_mb=973 n_ctx=8192
+[xllama] session generate: n=1 prefill=652.4ms (169 tok) reuse=0 drafted=0 spec_accept=0 ttft=653.0ms decode=14.5ms peak_ws_mb=974 n_ctx=8192
+[xllama] session generate: n=1 prefill=39.9ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=40.4ms decode=13.6ms peak_ws_mb=974 n_ctx=8192
+## lfm25-1.2b-instruct-8192-7400
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 128000) host 912 MB (weights 662, context 97, compute 153), device 813 MB, 127 MB in use
+[xllama] ws after context: 969 MB
+[xllama] session generate: n=8 prefill=121.5ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=122.4ms decode=94.4ms peak_ws_mb=972 n_ctx=8192
+[xllama] session generate: n=8 prefill=41806.6ms (7403 tok) reuse=0 drafted=0 spec_accept=0 ttft=41807.3ms decode=703.7ms peak_ws_mb=978 n_ctx=8192
+[xllama] session generate: n=8 prefill=640.9ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=641.7ms decode=695.7ms peak_ws_mb=978 n_ctx=8192
+## lfm25-350m-2048-120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after context: 342 MB
+[xllama] session generate: n=8 prefill=88.6ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=89.8ms decode=75.1ms peak_ws_mb=345 n_ctx=2048
+[xllama] session generate: n=1 prefill=451.3ms (169 tok) reuse=0 drafted=0 spec_accept=0 ttft=451.7ms decode=11.0ms peak_ws_mb=357 n_ctx=2048
+[xllama] session generate: n=1 prefill=28.3ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=28.6ms decode=10.4ms peak_ws_mb=357 n_ctx=2048
+## lfm25-350m-4096-120
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 399 MB (weights 207, context 49, compute 143), device 0 MB, 104 MB in use
+[xllama] ws after context: 368 MB
+[xllama] session generate: n=8 prefill=82.4ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=83.1ms decode=72.4ms peak_ws_mb=371 n_ctx=4096
+[xllama] session generate: n=1 prefill=452.2ms (169 tok) reuse=0 drafted=0 spec_accept=0 ttft=452.5ms decode=10.4ms peak_ws_mb=381 n_ctx=4096
+[xllama] session generate: n=1 prefill=28.4ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=28.7ms decode=10.4ms peak_ws_mb=384 n_ctx=4096
+## lfm25-350m-4096-3400
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 399 MB (weights 207, context 49, compute 143), device 0 MB, 104 MB in use
+[xllama] ws after context: 368 MB
+[xllama] session generate: n=8 prefill=83.5ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=84.3ms decode=72.9ms peak_ws_mb=371 n_ctx=4096
+[xllama] session generate: n=1 prefill=10501.9ms (3435 tok) reuse=0 drafted=0 spec_accept=0 ttft=10502.3ms decode=21.0ms peak_ws_mb=406 n_ctx=4096
+[xllama] session generate: n=1 prefill=173.2ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=173.6ms decode=21.1ms peak_ws_mb=407 n_ctx=4096
+## lfm25-350m-8192-120
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 128000) host 451 MB (weights 207, context 97, compute 147), device 0 MB, 104 MB in use
+[xllama] ws after context: 419 MB
+[xllama] session generate: n=8 prefill=82.6ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=83.6ms decode=72.9ms peak_ws_mb=422 n_ctx=8192
+[xllama] session generate: n=1 prefill=448.6ms (169 tok) reuse=0 drafted=0 spec_accept=0 ttft=449.1ms decode=11.0ms peak_ws_mb=431 n_ctx=8192
+[xllama] session generate: n=1 prefill=28.2ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=28.5ms decode=10.4ms peak_ws_mb=435 n_ctx=8192
+## lfm25-350m-8192-7400
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 128000) host 451 MB (weights 207, context 97, compute 147), device 0 MB, 104 MB in use
+[xllama] ws after context: 416 MB
+[xllama] session generate: n=8 prefill=83.6ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=84.4ms decode=72.6ms peak_ws_mb=419 n_ctx=8192
+[xllama] session generate: n=2 prefill=26605.0ms (7403 tok) reuse=0 drafted=0 spec_accept=0 ttft=26605.4ms decode=93.7ms peak_ws_mb=461 n_ctx=8192
+[xllama] session generate: n=1 prefill=354.4ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=354.8ms decode=47.0ms peak_ws_mb=461 n_ctx=8192
+## qwen25-coder-1.5b-4096-120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 102 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 32768) host 1363 MB (weights 935, context 112, compute 316), device 0 MB, 127 MB in use
+[xllama] ws after context: 1193 MB
+[xllama] session generate: n=8 prefill=333.0ms (32 tok) reuse=0 drafted=0 spec_accept=0 ttft=334.4ms decode=291.3ms peak_ws_mb=1199 n_ctx=4096
+[xllama] session generate: n=1 prefill=1533.1ms (159 tok) reuse=0 drafted=0 spec_accept=0 ttft=1534.0ms decode=40.0ms peak_ws_mb=1214 n_ctx=4096
+[xllama] session generate: n=1 prefill=38.5ms (1 tok) reuse=0 drafted=0 spec_accept=0 ttft=39.3ms decode=37.6ms peak_ws_mb=1214 n_ctx=4096
+## qwen25-coder-1.5b-4096-2800
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 32768) host 1363 MB (weights 935, context 112, compute 316), device 0 MB, 123 MB in use
+[xllama] ws after context: 1192 MB
+[xllama] session generate: n=8 prefill=327.1ms (32 tok) reuse=0 drafted=0 spec_accept=0 ttft=328.2ms decode=295.0ms peak_ws_mb=1198 n_ctx=4096
+[xllama] session generate: n=1 prefill=37201.8ms (3361 tok) reuse=0 drafted=0 spec_accept=0 ttft=37202.6ms decode=55.1ms peak_ws_mb=1261 n_ctx=4096
+[xllama] session generate: n=1 prefill=52.4ms (1 tok) reuse=0 drafted=0 spec_accept=0 ttft=53.1ms decode=54.1ms peak_ws_mb=1261 n_ctx=4096
+## qwen25-coder-1.5b-8192-120
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 121 MB in use
+[xllama] ws after context: 1308 MB
+[xllama] session generate: n=8 prefill=323.9ms (32 tok) reuse=0 drafted=0 spec_accept=0 ttft=325.3ms decode=297.7ms peak_ws_mb=1313 n_ctx=8192
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 107 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 121 MB in use
+[xllama] ws after context: 1303 MB
+[xllama] session generate: n=1 prefill=1742.4ms (183 tok) reuse=0 drafted=0 spec_accept=0 ttft=1743.4ms decode=40.3ms peak_ws_mb=1331 n_ctx=8192
+[xllama] session generate: n=1 prefill=38.7ms (1 tok) reuse=0 drafted=0 spec_accept=0 ttft=39.4ms decode=37.8ms peak_ws_mb=1331 n_ctx=8192
+## qwen25-coder-1.5b-8192-6050
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 124 MB in use
+[xllama] ws after context: 1305 MB
+[xllama] session generate: n=8 prefill=324.8ms (32 tok) reuse=0 drafted=0 spec_accept=0 ttft=326.1ms decode=293.2ms peak_ws_mb=1310 n_ctx=8192
+[xllama] session generate: n=1 prefill=96653.9ms (7352 tok) reuse=0 drafted=0 spec_accept=0 ttft=96654.6ms decode=112.4ms peak_ws_mb=1376 n_ctx=8192
+[xllama] session generate: n=1 prefill=105.0ms (1 tok) reuse=0 drafted=0 spec_accept=0 ttft=105.8ms decode=107.6ms peak_ws_mb=1378 n_ctx=8192
