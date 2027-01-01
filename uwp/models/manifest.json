@@ -413,7 +413,7 @@
       ]
     },
     {
-      "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md.",
+      "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md. n_ctx 8192 since 2027-01-01 (4096 before): on Series S (1.17.0.4164) the model answered 97 of 100 literal questions over texts of about 7,900 prompt tokens, peak 1563 MB, 106 s to read an almost full window; longchat, kvsnap and coderpaste passed at 8192. Past about 7,000 tokens a chat is over the 192 MB snapshot cap and is read again on return (bench/results/2027-01-01-context-depth-lfm25-coder/).",
       "name": "qwen25-coder-1.5b",
       "suggested_for": "coding",
       "display": "Qwen2.5 Coder 1.5B (GGUF · CPU · coding)",
@@ -421,7 +421,7 @@
       "maker": "Alibaba Cloud",
       "kind": "gguf",
       "role": "coding",
-      "n_ctx": 4096,
+      "n_ctx": 8192,
       "measured": {
         "decode_tps": 26.4,
         "prefill_tps": 104.4,
