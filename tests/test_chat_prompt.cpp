@@ -8,6 +8,8 @@
 #include "xllama/inference_params.h"
 
 #include <algorithm>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -904,4 +906,24 @@ TEST_CASE("lfm3: ChatML with a thinking switch and the template's own BOS") {
     // The pinned head a context shift keeps carries the BOS (#169).
     CHECK(off.render_system_prefix("S") == "<|startoftext|><|im_start|>system\nS<|im_end|>\n");
     CHECK(on.postprocess_output("plan\n</think>\nRome.") == "Rome.");
+}
+
+TEST_CASE("context-depth eval prompts equal ChatFormat (#816)") {
+    std::ifstream in(CONTEXT_DEPTH_SPEC_PATH);
+    REQUIRE(in.good());
+    const auto spec = nlohmann::json::parse(in);
+    const std::string system = spec["system"];
+    int checked = 0;
+    for (const auto& [id, model] : spec["models"].items()) {
+        for (const auto& [mode, p] : model["prompts"].items()) {
+            CAPTURE(id);
+            CAPTURE(mode);
+            const ChatFormat fmt = chat_format_for(id, mode == "on");
+            CHECK(fmt.render_prompt(system, {}, "USER") ==
+                  p["head"].get<std::string>() + "USER" + p["tail"].get<std::string>());
+            CHECK(fmt.reasoning_opened == p["opened"].get<bool>());
+            ++checked;
+        }
+    }
+    CHECK(checked == 5);
 }

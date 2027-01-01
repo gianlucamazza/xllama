@@ -159,6 +159,12 @@ class ReasoningTransportTests(unittest.TestCase):
         self.assertEqual(MODULE.split_think("<think>cut off"), ("cut off", ""))
         self.assertEqual(MODULE.split_think("plain"), ("", "plain"))
 
+    def test_split_think_opened_by_the_prompt(self):
+        self.assertEqual(MODULE.split_think("the code is 482913", opened=True),
+                         ("the code is 482913", ""))
+        self.assertEqual(MODULE.split_think("r</think>\n482913", opened=True), ("r", "482913"))
+        self.assertEqual(MODULE.split_think("<think>r</think>a", opened=True), ("r", "a"))
+
     def test_parse_cli_reply(self):
         log = ("[xllama] reasoning budget: closing <think> after 512 reasoning tokens\n"
                "[xllama] EOG after 700 tokens\n"

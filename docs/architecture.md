@@ -1386,7 +1386,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_chat_turn_outcome.cpp`       | `chat_turn_outcome.h` — pad status line and message withdrawal when a chat turn ends                                                                                  |
 | `test_capture_probe.cpp`           | `capture_probe.h`                                                                                                                                                     |
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                                  |
-| `test_chat_prompt.cpp`             | `chat_prompt.h`, `src/bridge/prompt_tokenize.h` (vocabulary-only Qwen2 file)                                                                                          |
+| `test_chat_prompt.cpp`             | `chat_prompt.h`, `src/bridge/prompt_tokenize.h` (vocabulary-only Qwen2 file), `bench/eval/context-depth.json` prompts                                                 |
 | `test_main.cpp`                    | doctest entry point; stall watchdog off unless `XLLAMA_INFER_STALL_TIMEOUT_S` is exported                                                                             |
 | `test_tmpdir.cpp`                  | `tests/test_tmpdir.h`: the unique temporary directory every host test writes in (#814)                                                                                |
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                                               |

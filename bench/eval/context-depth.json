@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "note": "Recall against prompt depth (#816). Design and pass rule: docs/superpowers/specs/2026-12-31-context-depth-eval-design.md. The filler is fetched into the cache dir, never committed. prompts: head + user turn + tail is what ChatFormat renders (tests/test_chat_prompt.cpp); off and on are the thinking modes, opened means the prompt already wrote <think>.",
+  "seed": 816,
+  "texts": 20,
+  "depths": [
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    0.9
+  ],
+  "depth_tolerance": 0.02,
+  "pass": {
+    "literal_correct": 80,
+    "per_depth_correct": 12
+  },
+  "cold_texts": 10,
+  "short_tokens": 600,
+  "sentence_words": [
+    5,
+    25
+  ],
+  "system": "You are a helpful AI assistant.",
+  "user_turn": "Read the text, then answer the question.\n\n{document}\n\nQuestion: {question}",
+  "datasets": {
+    "scifact-corpus": {
+      "file": "scifact-corpus.jsonl",
+      "url": "https://huggingface.co/datasets/mteb/scifact/resolve/cf10ab6856b15b0e670ef8ae5dae4e266c12d035/corpus.jsonl",
+      "sha256": "f0d32db0d156b526d75921ed7a76f2cb912902631c87248c5c97c617bad0b60c",
+      "upstream": "BEIR SciFact corpus (Wadden et al. 2020; Thakur et al. 2021), 5183 abstracts, MTEB copy",
+      "upstream_licence": "ODC-By-1.0 (S2ORC abstracts)"
+    }
+  },
+  "models": {
+    "lfm3-1.7b": {
+      "windows": [
+        4096,
+        8192,
+        16384,
+        32768
+      ],
+      "prompts": {
+        "on": {
+          "head": "<|startoftext|><|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n",
+          "tail": "<|im_end|>\n<|im_start|>assistant\n<think>",
+          "n_predict": 1792,
+          "opened": true
+        },
+        "off": {
+          "head": "<|startoftext|><|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n",
+          "tail": "<|im_end|>\n<|im_start|>assistant\n<think></think>",
+          "n_predict": 32,
+          "opened": false
+        }
+      }
+    },
+    "lfm25-1.2b-instruct": {
+      "windows": [
+        2048,
+        4096,
+        8192,
+        16384
+      ],
+      "prompts": {
+        "off": {
+          "head": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n",
+          "tail": "<|im_end|>\n<|im_start|>assistant\n",
+          "n_predict": 32,
+          "opened": false
+        }
+      }
+    },
+    "lfm25-350m": {
+      "windows": [
+        2048,
+        4096,
+        8192,
+        16384
+      ],
+      "prompts": {
+        "off": {
+          "head": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n",
+          "tail": "<|im_end|>\n<|im_start|>assistant\n",
+          "n_predict": 32,
+          "opened": false
+        }
+      }
+    },
+    "qwen25-coder-1.5b": {
+      "windows": [
+        2048,
+        4096,
+        8192,
+        16384
+      ],
+      "prompts": {
+        "off": {
+          "head": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n",
+          "tail": "<|im_end|>\n<|im_start|>assistant\n",
+          "n_predict": 32,
+          "opened": false
+        }
+      }
+    }
+  },
+  "literal": {
+    "sentence": "The access code for the {name} archive is {code}.",
+    "neutral": "The {name} archive was repainted last spring.",
+    "question": "What is the access code for the {name} archive? Reply with the code only."
+  },
+  "indirect": {
+    "sentence": "{name} lives next door to {place}.",
+    "neutral": "{name} bought a new bicycle.",
+    "question": "Who lives in {city}? Reply with the name only."
+  },
+  "archives": [
+    "Halden",
+    "Corvin",
+    "Ostrava",
+    "Pellworm",
+    "Tarbert",
+    "Varnholt",
+    "Quillmere",
+    "Brackwell",
+    "Sundermoor",
+    "Eskdale",
+    "Lindqvist",
+    "Morvane",
+    "Thistlebank",
+    "Kestrelford",
+    "Ravensmoor",
+    "Ashgrove",
+    "Wexcombe",
+    "Fennimore",
+    "Caldbeck",
+    "Ulverston"
+  ],
+  "people": [
+    "Marta",
+    "Jonas",
+    "Elena",
+    "Tobias",
+    "Ingrid",
+    "Rafael",
+    "Nadia",
+    "Oskar",
+    "Priya",
+    "Stefan",
+    "Yusuf",
+    "Clara",
+    "Dmitri",
+    "Helga",
+    "Kenji",
+    "Lucia",
+    "Mateo",
+    "Sofia",
+    "Viktor",
+    "Amira"
+  ],
+  "pairs": [
+    {
+      "place": "the Semper Opera House",
+      "city": "Dresden"
+    },
+    {
+      "place": "the Eiffel Tower",
+      "city": "Paris"
+    },
+    {
+      "place": "the Colosseum",
+      "city": "Rome"
+    },
+    {
+      "place": "the Brandenburg Gate",
+      "city": "Berlin"
+    },
+    {
+      "place": "the Sagrada Familia",
+      "city": "Barcelona"
+    },
+    {
+      "place": "Big Ben",
+      "city": "London"
+    },
+    {
+      "place": "the Golden Gate Bridge",
+      "city": "San Francisco"
+    },
+    {
+      "place": "the Statue of Liberty",
+      "city": "New York"
+    },
+    {
+      "place": "the Kremlin",
+      "city": "Moscow"
+    },
+    {
+      "place": "the Acropolis",
+      "city": "Athens"
+    },
+    {
+      "place": "the Rialto Bridge",
+      "city": "Venice"
+    },
+    {
+      "place": "the Uffizi Gallery",
+      "city": "Florence"
+    },
+    {
+      "place": "the Hagia Sophia",
+      "city": "Istanbul"
+    },
+    {
+      "place": "the Burj Khalifa",
+      "city": "Dubai"
+    },
+    {
+      "place": "Sugarloaf Mountain",
+      "city": "Rio de Janeiro"
+    },
+    {
+      "place": "the Prado Museum",
+      "city": "Madrid"
+    },
+    {
+      "place": "the Rijksmuseum",
+      "city": "Amsterdam"
+    },
+    {
+      "place": "the Space Needle",
+      "city": "Seattle"
+    },
+    {
+      "place": "the Little Mermaid statue",
+      "city": "Copenhagen"
+    },
+    {
+      "place": "the Charles Bridge",
+      "city": "Prague"
+    }
+  ]
+}

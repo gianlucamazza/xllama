@@ -576,6 +576,43 @@ figures only. They do not compare across runs unless the load average is
 similar. The first campaign is
 [`2026-12-02-embedding-retrieval`](results/2026-12-02-embedding-retrieval/README.md).
 
+### Linux host — recall against prompt depth (screening, #816)
+
+`scripts/eval-context-depth.py` measures how long a prompt can get before a
+model stops finding facts in it. Each of 20 texts holds ten known facts at five
+depths, half asked by name and half indirectly, and `eval/context-depth.json`
+pins the windows, questions and thresholds. The method and the pass rule are in
+the [design](../docs/superpowers/specs/2026-12-31-context-depth-eval-design.md).
+A host pass only selects a model for the console run; it does not justify a
+larger catalogue `n_ctx`.
+
+The server is `llama-server` from the patched submodule, built in a directory of
+its own:
+
+```bash
+cmake -S llama.cpp -B <server-build> -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_SERVER=ON \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DGGML_NATIVE=OFF \
+  -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+cmake --build <server-build> --target llama-server -j4
+```
+
+```bash
+./scripts/eval-context-depth.py fetch      # into ~/.cache/xllama/eval-datasets
+./scripts/eval-context-depth.py build --model lfm25-350m --gguf <file.gguf> \
+  --server <server-build>/bin/llama-server --n-ctx 8192 --out <fixture.jsonl>
+./scripts/eval-context-depth.py run --fixture <fixture.jsonl> --gguf <file.gguf> \
+  --server <server-build>/bin/llama-server --hardware <host-label> --out <rows.jsonl>
+./scripts/eval-context-depth.py report <rows.jsonl>...
+```
+
+One fixture is one model, thinking mode, window and condition. `build
+--condition short`, `absent` or `single` writes the controls. Fixtures hold the
+SciFact text and stay outside the repo. A stopped run continues when the same
+command runs again. `run --api http://<ip>:11434` replaces `--gguf` and
+`--server` and replays the literal questions through the console LAN API; the
+console must already open the model at the fixture's window
+(`scripts/measure-nctx-sweep.sh` shows the temporary manifest override).
+
 ### Xbox Series S — paired A/B campaigns
 
 For a change that one LocalState knob switches on or off (the #313

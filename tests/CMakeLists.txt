@@ -212,6 +212,7 @@ target_compile_definitions(xllama-tests PRIVATE
     MAINPAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/MainPage.cpp"
     MAINPAGE_IMAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/mainpage-image.cpp"
     SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
+    CONTEXT_DEPTH_SPEC_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/eval/context-depth.json"
     XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_test(NAME xllama-tests COMMAND xllama-tests)
