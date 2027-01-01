@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 #include "xllama/memory_admission.h"
+#include "xllama/moe_stream_memory.h"
 
 #include "../src/bridge/llama_gpu.h"
 
@@ -150,4 +151,32 @@ TEST_CASE("resident Flash KV admission caps the reported budget and fails closed
     CHECK_FALSE(admit({700, 0, true}, 0).ok);
     CHECK_FALSE(admit({700, 3800, false}, 3800).ok);
     CHECK_FALSE(xllama::admit_resident_flash_kv(std::nullopt, 2048, 900, 5120, gpu, 0).ok);
+}
+
+TEST_CASE("streamed CPU: recheck remaining growth against a changing app limit") {
+    using xllama::MoeLoadStage;
+    xllama::MoeStreamMemory m;
+    m.resident_weights = 100;
+    m.context = 30;
+    m.workspace = 40;
+    m.output = 5;
+    m.metadata = 20;
+    m.reserve = 10;
+    m.process_budget = 1000;
+    // The sample already contains the arena, stage and any loaded weights.
+    CHECK(m.fits_remaining(MoeLoadStage::Model, 200, 405));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Model, 200, 404));
+    CHECK(m.fits_remaining(MoeLoadStage::Context, 300, 405));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Context, 300, 404));
+    CHECK(m.fits_remaining(MoeLoadStage::Running, 395, 405));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Running, 395, 404));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Running, 0, 405));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Running, 395, 0));
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Context, 896, 2000));
+    m.process_budget = UINT64_MAX;
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Context, UINT64_MAX - 100, UINT64_MAX));
+    m.context = 0;
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Context, 300, 405));
+    m.reserve = 0;
+    CHECK_FALSE(m.fits_remaining(MoeLoadStage::Running, 395, 405));
 }

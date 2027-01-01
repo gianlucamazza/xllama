@@ -22,6 +22,13 @@ time. This checks compilation only. It does not link, package or run xllama.
   result and an untouched destination. One variant deliberately defers polling
   beyond the grace period to check renewal while pinned. A one-byte write into
   a three-byte read tests rejection of a short transfer.
+- The worker drops the reader and its original control while polling is deferred.
+  The same `ReaderDrain` used by the manual console profiles retains the final
+  control during exception unwinding. Check exactly one terminal observation,
+  file release and an unchanged destination for both an empty pipe and a
+  buffered full transfer. The guard waits on the worker until terminal I/O.
+  An interactive owner must keep this wait off the UI thread and outside the
+  hub mutex.
 
 The pipe test controls when the program observes completion. It cannot
 establish disk cancellation latency or console drain behaviour. It does not
@@ -196,6 +203,11 @@ Use the same manual package and 8B file. Run one profile per launch.
   complete output rows against the corresponding run without the callback.
   Keep duplicate names in execution order. This captures recurrent inputs
   visible to the graph, not a serialized cache.
+- `late-8b-2` and `late-8b-512` use the same free-generation fixture and
+  payload cap. Save the first 56 output rows as controls, then capture
+  steps 57 and 58. Compare all 58 rows with the uninstrumented run on each
+  platform before comparing the two graphs across platforms. The wider
+  exponential is a Linux-only diagnostic. Keep the aligned baseline too.
 - `recover-8b` runs three independent opens in one process. It injects
   Stop at the 350th CPU graph abort poll during prefill with two slots.
   After teardown it opens with 512 slots and injects insufficient headroom
@@ -208,7 +220,13 @@ Use the same manual package and 8B file. Run one profile per launch.
   open. The receipt includes milliseconds from injection through slot
   release and a sample of app memory after teardown.
 
-The recovery profile exercises the CPU abort callback and full retirement
+- `recover-decode-8b` runs the same sequence but arms each injection after
+  prefill has produced the expected first greedy ID. The next one-token
+  graph must issue more expert requests before the abort. Compare
+  `prefill_requests` with `requests` for both injected turns. The retry
+  remains the original uninterrupted smoke.
+
+Both recovery profiles exercise the CPU abort callback and full retirement
 with deterministic faults. A user pressing Stop during pending I/O, an
 actual OS low-memory event and interactive idle ownership remain separate
 checks. A successful retry always uses a new graph and verified file.

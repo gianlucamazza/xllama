@@ -182,13 +182,25 @@ The [8B decode and recovery controls](evidence/2026-12-31-moe-decode-series-s/RE
 isolated the step 10 output difference to a selected router probability.
 Widening the Linux exponential moved the first mismatch to step 58
 but changed the greedy choice at turn 2 step 83. Keep it diagnostic.
+The [late decode comparison](evidence/2026-12-31-moe-decode-series-s/late.md)
+located the first attention difference in block 10. Widening both exponential
+and trigonometric calls reproduced the complete Xbox vocabulary rows on the
+two-turn 8B fixture in resident and streamed Linux controls. This is diagnostic only.
 The probe also retired an active graph after injected Stop and low quota
-and completed a fresh job in the same process. Interactive cancellation
+in prefill and decode and completed a fresh job in the same process. Interactive cancellation
 and a real pressure event remain untested.
+
+The [worker drain follow-up](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8258008012)
+verified release after external owners dropped a pending reader on Windows.
+Series S verified ordinary offsets and reopen on the same source tree.
+The [idle handoff](../adr/0020-streamed-session-ownership.md#implemented-subset)
+has host coverage with a test session. The manual CPU path also checks
+[remaining allocations](../architecture.md#streamed-cpu-memory-admission)
+against fresh usage and quota before loading weights and context.
 
 **P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
-including the last owner leaving while I/O is pending and the turn covered by
+including delayed disk completion on device and the interactive turn covered by
 Stop. Check immutable file, slice and lease contracts before import. Keep UI,
 policy and GPU changes separate. The interactive CPU path still needs its own
 package identity and [Series S acceptance](https://github.com/gianlucamazza/xllama/pull/692).

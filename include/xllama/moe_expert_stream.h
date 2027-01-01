@@ -13,6 +13,7 @@
 #include "ggml-backend.h"
 #include "llama.h"
 #include "xllama/moe_expert_cache.h"
+#include "xllama/moe_stream_memory.h"
 
 #include <atomic>
 #include <cstddef>
@@ -23,22 +24,6 @@
 #include <string>
 
 namespace xllama {
-
-// CPU-only projection in bytes. Supply disjoint upper bounds beyond the pre-open
-// process footprint. Both ceilings apply to the whole process including reserve.
-// Cache storage is derived from the GGUF and slot count, never supplied twice.
-struct MoeStreamMemory {
-    uint64_t in_use = 0;
-    uint64_t resident_weights = 0; // include alignment and any extra copies
-    uint64_t context = 0;          // KV and recurrent state
-    uint64_t workspace = 0;
-    uint64_t output = 0;
-    uint64_t metadata = 0; // provider, runtime and transient load overhead outside the cache
-    uint64_t staging = 0;  // zero for direct reads into the arena
-    uint64_t reserve = 0;
-    uint64_t process_budget = 0;
-    uint64_t app_quota = 0;
-};
 
 struct MoeExpertStreamOptions {
     size_t slots = 2;        // cache slots, each as large as the largest routed expert

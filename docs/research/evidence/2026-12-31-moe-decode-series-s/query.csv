@@ -1,0 +1,115 @@
+step,index,name,op,elements,bitwise_different_elements,max_abs,linux_top4,xbox_top4
+1,1,result_output,MUL_MAT,128000,0,0.0,,
+2,1,result_output,MUL_MAT,128000,0,0.0,,
+3,1,result_output,MUL_MAT,128000,0,0.0,,
+4,1,result_output,MUL_MAT,128000,0,0.0,,
+5,1,result_output,MUL_MAT,128000,0,0.0,,
+6,1,result_output,MUL_MAT,128000,0,0.0,,
+7,1,result_output,MUL_MAT,128000,0,0.0,,
+8,1,result_output,MUL_MAT,128000,0,0.0,,
+9,1,result_output,MUL_MAT,128000,0,0.0,,
+10,1,result_output,MUL_MAT,128000,0,0.0,,
+11,1,result_output,MUL_MAT,128000,0,0.0,,
+12,1,result_output,MUL_MAT,128000,0,0.0,,
+13,1,result_output,MUL_MAT,128000,0,0.0,,
+14,1,result_output,MUL_MAT,128000,0,0.0,,
+15,1,result_output,MUL_MAT,128000,0,0.0,,
+16,1,result_output,MUL_MAT,128000,0,0.0,,
+17,1,result_output,MUL_MAT,128000,0,0.0,,
+18,1,result_output,MUL_MAT,128000,0,0.0,,
+19,1,result_output,MUL_MAT,128000,0,0.0,,
+20,1,result_output,MUL_MAT,128000,0,0.0,,
+21,1,result_output,MUL_MAT,128000,0,0.0,,
+22,1,result_output,MUL_MAT,128000,0,0.0,,
+23,1,result_output,MUL_MAT,128000,0,0.0,,
+24,1,result_output,MUL_MAT,128000,0,0.0,,
+25,1,result_output,MUL_MAT,128000,0,0.0,,
+26,1,result_output,MUL_MAT,128000,0,0.0,,
+27,1,result_output,MUL_MAT,128000,0,0.0,,
+28,1,result_output,MUL_MAT,128000,0,0.0,,
+29,1,result_output,MUL_MAT,128000,0,0.0,,
+30,1,result_output,MUL_MAT,128000,0,0.0,,
+31,1,result_output,MUL_MAT,128000,0,0.0,,
+32,1,result_output,MUL_MAT,128000,0,0.0,,
+33,1,result_output,MUL_MAT,128000,0,0.0,,
+34,1,result_output,MUL_MAT,128000,0,0.0,,
+35,1,result_output,MUL_MAT,128000,0,0.0,,
+36,1,result_output,MUL_MAT,128000,0,0.0,,
+37,1,result_output,MUL_MAT,128000,0,0.0,,
+38,1,result_output,MUL_MAT,128000,0,0.0,,
+39,1,result_output,MUL_MAT,128000,0,0.0,,
+40,1,result_output,MUL_MAT,128000,0,0.0,,
+41,1,result_output,MUL_MAT,128000,0,0.0,,
+42,1,result_output,MUL_MAT,128000,0,0.0,,
+43,1,result_output,MUL_MAT,128000,0,0.0,,
+44,1,result_output,MUL_MAT,128000,0,0.0,,
+45,1,result_output,MUL_MAT,128000,0,0.0,,
+46,1,result_output,MUL_MAT,128000,0,0.0,,
+47,1,result_output,MUL_MAT,128000,0,0.0,,
+48,1,result_output,MUL_MAT,128000,0,0.0,,
+49,1,result_output,MUL_MAT,128000,0,0.0,,
+50,1,result_output,MUL_MAT,128000,0,0.0,,
+51,1,result_output,MUL_MAT,128000,0,0.0,,
+52,1,result_output,MUL_MAT,128000,0,0.0,,
+53,1,result_output,MUL_MAT,128000,0,0.0,,
+54,1,result_output,MUL_MAT,128000,0,0.0,,
+55,1,result_output,MUL_MAT,128000,0,0.0,,
+56,1,result_output,MUL_MAT,128000,0,0.0,,
+57,63,ffn_moe_argsort-2,ARGSORT,32,0,,10 30 14 21,10 30 14 21
+57,92,ffn_moe_argsort-3,ARGSORT,32,0,,10 18 5 4,10 18 5 4
+57,121,ffn_moe_argsort-4,ARGSORT,32,0,,27 18 10 0,27 18 10 0
+57,150,ffn_moe_argsort-5,ARGSORT,32,0,,27 12 18 29,27 12 18 29
+57,189,ffn_moe_argsort-6,ARGSORT,32,0,,23 13 2 3,23 13 2 3
+57,218,ffn_moe_argsort-7,ARGSORT,32,0,,19 28 23 26,19 28 23 26
+57,247,ffn_moe_argsort-8,ARGSORT,32,0,,22 14 29 12,22 14 29 12
+57,276,ffn_moe_argsort-9,ARGSORT,32,0,,31 5 20 17,31 5 20 17
+57,315,ffn_moe_argsort-10,ARGSORT,32,0,,4 23 13 29,4 23 13 29
+57,344,ffn_moe_argsort-11,ARGSORT,32,0,,10 11 19 21,10 11 19 21
+57,373,ffn_moe_argsort-12,ARGSORT,32,0,,9 15 17 26,9 15 17 26
+57,402,ffn_moe_argsort-13,ARGSORT,32,0,,29 18 21 6,29 18 21 6
+57,441,ffn_moe_argsort-14,ARGSORT,32,0,,25 28 20 26,25 28 20 26
+57,470,ffn_moe_argsort-15,ARGSORT,32,0,,16 28 1 14,16 28 1 14
+57,499,ffn_moe_argsort-16,ARGSORT,32,0,,6 9 10 13,6 9 10 13
+57,528,ffn_moe_argsort-17,ARGSORT,32,0,,13 3 27 18,13 3 27 18
+57,567,ffn_moe_argsort-18,ARGSORT,32,0,,23 21 12 7,23 21 12 7
+57,596,ffn_moe_argsort-19,ARGSORT,32,0,,15 8 21 29,15 8 21 29
+57,625,ffn_moe_argsort-20,ARGSORT,32,0,,26 2 7 6,26 2 7 6
+57,664,ffn_moe_argsort-21,ARGSORT,32,0,,0 27 7 8,0 27 7 8
+57,693,ffn_moe_argsort-22,ARGSORT,32,0,,24 9 15 3,24 9 15 3
+57,724,ffn_moe_argsort-23,ARGSORT,32,0,,22 26 18 31,22 26 18 31
+57,740,result_output,MUL_MAT,128000,0,0.0,,
+58,44,node_78,ROPE,2048,39,2.384185791015625e-07,,
+58,51,node_85,ROPE,512,10,2.384185791015625e-07,,
+58,63,ffn_moe_argsort-2,ARGSORT,32,0,,2 11 21 17,2 11 21 17
+58,92,ffn_moe_argsort-3,ARGSORT,32,0,,3 23 13 6,3 23 13 6
+58,121,ffn_moe_argsort-4,ARGSORT,32,0,,8 20 18 2,8 20 18 2
+58,150,ffn_moe_argsort-5,ARGSORT,32,0,,13 30 12 4,13 30 12 4
+58,170,node_304,ROPE,2048,49,2.384185791015625e-07,,
+58,177,node_311,ROPE,512,13,2.384185791015625e-07,,
+58,189,ffn_moe_argsort-6,ARGSORT,32,0,,4 2 13 10,4 2 13 10
+58,218,ffn_moe_argsort-7,ARGSORT,32,0,,7 23 28 19,7 23 28 19
+58,247,ffn_moe_argsort-8,ARGSORT,32,0,,21 2 14 27,21 2 14 27
+58,276,ffn_moe_argsort-9,ARGSORT,32,0,,5 1 31 17,5 1 31 17
+58,296,node_530,ROPE,2048,44,2.384185791015625e-07,,
+58,303,node_537,ROPE,512,13,5.960464477539063e-08,,
+58,315,ffn_moe_argsort-10,ARGSORT,32,0,,4 13 17 29,4 13 17 29
+58,344,ffn_moe_argsort-11,ARGSORT,32,0,,11 4 21 13,11 4 21 13
+58,373,ffn_moe_argsort-12,ARGSORT,32,0,,20 15 17 9,20 15 17 9
+58,402,ffn_moe_argsort-13,ARGSORT,32,0,,21 19 22 12,21 19 22 12
+58,422,node_756,ROPE,2048,42,1.1920928955078125e-07,,
+58,429,node_763,ROPE,512,17,2.384185791015625e-07,,
+58,441,ffn_moe_argsort-14,ARGSORT,32,0,,25 26 20 2,25 26 20 2
+58,470,ffn_moe_argsort-15,ARGSORT,32,0,,16 1 28 14,16 1 28 14
+58,499,ffn_moe_argsort-16,ARGSORT,32,0,,21 9 1 2,21 9 1 2
+58,528,ffn_moe_argsort-17,ARGSORT,32,0,,15 9 0 21,15 9 0 21
+58,548,node_982,ROPE,2048,37,2.384185791015625e-07,,
+58,555,node_989,ROPE,512,15,2.384185791015625e-07,,
+58,567,ffn_moe_argsort-18,ARGSORT,32,0,,23 0 25 24,23 0 25 24
+58,596,ffn_moe_argsort-19,ARGSORT,32,0,,21 0 20 28,21 0 20 28
+58,625,ffn_moe_argsort-20,ARGSORT,32,0,,29 7 22 17,29 7 22 17
+58,645,node_1153,ROPE,2048,35,1.1920928955078125e-07,,
+58,652,node_1160,ROPE,512,14,5.960464477539063e-08,,
+58,664,ffn_moe_argsort-21,ARGSORT,32,0,,0 14 7 8,0 14 7 8
+58,693,ffn_moe_argsort-22,ARGSORT,32,0,,9 29 6 3,9 29 6 3
+58,724,ffn_moe_argsort-23,ARGSORT,32,0,,6 0 11 8,6 0 11 8
+58,740,result_output,MUL_MAT,128000,0,0.0,,

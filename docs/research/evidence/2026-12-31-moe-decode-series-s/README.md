@@ -1,5 +1,9 @@
 # Series S 8B CPU decode and recovery
 
+See the [late decode and recovery follow-up](late.md) for the combined
+Linux arithmetic control and interruption during single-token decode.
+The original comparisons below use the earlier controls.
+
 ## Where the vocabulary rows separate
 
 On the [first turn of the fixed 8B conversation](../2026-12-31-moe-prefix-series-s/README.md),

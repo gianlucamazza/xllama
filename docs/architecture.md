@@ -871,7 +871,9 @@ waiting, then tries the hub lock and checks preload and selection. Under
 that lock it reserves the empty slot and detaches the old model. The worker
 destroys the old model outside the lock. Ordinary loads fail while the slot
 is reserved, including during terminal I/O and context teardown. The
-[interactive lifetime](adr/0020-streamed-session-ownership.md) remains proposed.
+[worker handoff](adr/0020-streamed-session-ownership.md#implemented-subset)
+can also retain a verified, terminal stream between jobs in host tests.
+Ordinary loads cannot borrow it. Interactive activation remains pending.
 
 The optional provider can open a verified, seekable file with
 `MoeExpertStream::open_held`. The trusted caller binds the offset reader to
@@ -902,8 +904,15 @@ The independent cache ceiling still applies. Equality is allowed.
 
 An absent snapshot leaves `plan().projected_bytes` empty for the host parity
 harness. A projection applies only to that open and slot count. It neither
-reserves memory nor observes later pressure. The Windows caller still needs
-to obtain live bounds and refresh them on pressure, replacement and reopening.
+reserves memory nor observes later pressure. The manual Windows probe
+resamples usage and quota before loading weights and again before creating
+the context. `MoeStreamMemory::fits_remaining` subtracts current usage and
+reserve from the lower limit, then checks the remaining growth. The cache
+and staging are already allocated. The second check also excludes weights.
+Both retain the full metadata allowance for transient setup. During execution
+the probe checks the reserve on each abort poll. The bounds are specific
+to the fixed probe settings. Interactive configurations still require their
+own validated bounds and fresh measurements on every open and reuse.
 See the [integration gates](research/moe-upstream-readiness.md#supported-scope-of-the-optional-cpu-path).
 
 ### Embedding residency
@@ -1357,7 +1366,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)                      |
 | `test_response_format.cpp`         | `response_format.h` (#1169): schema to grammar and its errors, reasoning off; opt-in a reply that parses and ends                                                     |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                                            |
-| `test_transient_job.cpp`           | `streamed_job.h` slot exclusion and recovery, `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                            |
+| `test_transient_job.cpp`           | `streamed_job.h` slot exclusion, idle handoff and recovery, `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)              |
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                                   |
 | `test_compute_admission.cpp`       | `compute_admission.h`                                                                                                                                                 |
 | `test_session_preload.cpp`         | `session_preload.h`: pre-load admission, the skip log line and the retry on permit release                                                                            |
