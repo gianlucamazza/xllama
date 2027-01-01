@@ -148,6 +148,13 @@ turns 2 and 3 reused the cached prefix (1.9 s and 1.2 s to the answer), and the 
 WorkingSet was 925 MiB
 ([`2026-12-12-lfm25-1.2b-ctx4096-series-s/`](../bench/results/2026-12-12-lfm25-1.2b-ctx4096-series-s/README.md)).
 
+**Context depth (2027-01-01, #816).** `lfm3-1.7b` still finds facts at every depth of an 8192
+window on Series S: 100 of 100 literal questions, against 94 of 100 at 4096. Peak working set at 8192
+was 1507 MB. On the host it answered 74 of 100 indirect questions at 8192. Once a chat fills the
+window, the model has to read the history again, because its sliding-window layers rule out a context
+shift: about 62 s at 8192 and up to 26 s at 4096
+([`2027-01-01-context-depth/`](../bench/results/2027-01-01-context-depth/README.md)).
+
 ### A2. Phase 14 — console-validated (Series S, 2026-07-27)
 
 MSIX **1.5.1.737** (unified), t6, `standard-512` prompt, 2 recorded runs after
