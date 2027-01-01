@@ -180,7 +180,9 @@ in ways you will notice, and the picker does not explain them:
 
 - **Chat** (the recommended LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
   heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
-  2048-token context (Granite 4.2 3B: 4096). LFM2.5-350M is the model the first-launch choice recommends.
+  2048-token context (LFM2.5-1.2B and Granite 4.2 3B: 4096). LFM2.5-350M is the model the first-launch
+  choice recommends. In a long text with several similar facts, such as a list of codes, LFM2.5-1.2B
+  can give the wrong one, and more often as the text gets longer; check its answer.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
   — the same UI, but the session opens a larger context, **8192 tokens** for
   the 1.5B and **4096** for the 0.5B, because the point of the tier is pasting
