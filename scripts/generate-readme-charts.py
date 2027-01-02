@@ -446,7 +446,7 @@ def tags_of(entry) -> list[str]:
     return [t.strip() for t in m.group(1).split("·")] if m else []
 
 
-def matrix_md(rows, catalogue, n_ctx_default: int, released: set[str] | None, cells) -> str:
+def matrix_md(rows, catalogue, n_ctx_default: int, released: set[str] | None, cells, readme_models: list[str]) -> tuple[str, str]:
     by_cat: dict[str, list] = {}
     for r in rows:
         by_cat.setdefault(r["catalogue_entry"]["id"], []).append(r)
@@ -523,7 +523,16 @@ def matrix_md(rows, catalogue, n_ctx_default: int, released: set[str] | None, ce
         "\"probed\" means a committed on-device tool-call run exists. "
         "Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md)."
     )
-    def emit(cols, marker):
+    unknown = sorted(set(readme_models) - {x["name"] for x in entries})
+    if unknown:
+        raise SystemExit(f"readme.models names no catalogue chat entry: {', '.join(unknown)}")
+    short = [x for x in entries if x["name"] in readme_models]
+    short_foot = (
+        "Xbox Series S, Developer Mode, median of the recorded repeats; dates link to the run. "
+        "Different dates and builds are not a paired comparison."
+    )
+
+    def emit(cols, marker, entries=entries, foot=foot):
         # prettier would re-pad the table and break --check; the block is
         # checked byte for byte by this script instead.
         out = [f"<!-- BEGIN GENERATED {marker} -->",
@@ -534,22 +543,27 @@ def matrix_md(rows, catalogue, n_ctx_default: int, released: set[str] | None, ce
         for x in entries:
             out.append("| " + " | ".join(f(x) for _, f, _ in cols) + " |")
         out += ["", foot]
-        if notes:
+        if any(x["name"] in notes for x in entries):
             out += ["", "¹ In the catalogue on `main`, not in the latest release package yet."]
         out.append("<!-- prettier-ignore-end -->")
         out.append(f"<!-- END GENERATED {marker} -->")
         return "\n".join(out) + "\n"
     model = lambda x: f"{x['label']} `{x['name']}`"
     compact = [
+        ("Model", model, "---"), ("Use", lambda x: x["use_cell"], "---"),
+        ("Download", lambda x: f"{x['size_mb']} MB", "---:"),
+        ("Decode tok/s", lambda x: x["decode"], "---"), ("Measured", lambda x: x["measured"], "---"),
+    ]
+    cols = [
         ("Model", model, "---"), ("Use", lambda x: x["use_cell"], "---"), ("Weights", lambda x: x["fmt"], "---"),
         ("Download", lambda x: f"{x['size_mb']} MB", "---:"), ("Context", lambda x: x["ctx"], "---:"),
         ("Decode tok/s", lambda x: x["decode"], "---"), ("Peak RAM MiB", lambda x: x["ram"], "---"),
         ("Tool calls on device", lambda x: x["tool"], "---"), ("Measured", lambda x: x["measured"], "---"),
     ]
-    full = compact[:1] + [("Maker", lambda x: x["maker"], "---")] + compact[1:6] + [
-        ("Prefill tok/s", lambda x: x["prefill"], "---")] + compact[6:7] + [
-        ("Long prompt measured at n_ctx", lambda x: x["ctx_m"], "---")] + compact[7:]
-    return emit(compact, "README MATRIX"), emit(full, "FULL MODEL MATRIX")
+    full = cols[:1] + [("Maker", lambda x: x["maker"], "---")] + cols[1:6] + [
+        ("Prefill tok/s", lambda x: x["prefill"], "---")] + cols[6:7] + [
+        ("Long prompt measured at n_ctx", lambda x: x["ctx_m"], "---")] + cols[7:]
+    return emit(compact, "README MATRIX", short, short_foot), emit(full, "FULL MODEL MATRIX")
 
 
 # ---------------------------------------------------------------- outputs
@@ -577,7 +591,8 @@ def render(repo: Path, release_ref: str | None) -> dict[str, str]:
     for r in held:
         print(f"held (Series X): {r['source']}", file=sys.stderr)
     cells = context_sweeps(repo, readme_policy(repo).get("context_sweeps", []))
-    compact, full = matrix_md(rows, catalogue, default_n_ctx(repo), release_names(repo, release_ref), cells)
+    compact, full = matrix_md(rows, catalogue, default_n_ctx(repo), release_names(repo, release_ref), cells,
+                              readme_policy(repo)["models"])
     readme = (repo / "README.md").read_text(encoding="utf-8")
     bench = (repo / "docs/benchmarks.md").read_text(encoding="utf-8")
     return {
