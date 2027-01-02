@@ -6,7 +6,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +141,43 @@ class Funnel(unittest.TestCase):
         self.assertEqual(MODULE.f4_licence({"license": "other", "license_name": "lfm1.0"},
                                            False)["verdict"], "REVIEW")
         self.assertEqual(MODULE.f4_licence({}, False)["licence"], "not stated")
+
+
+class LocalLookup(unittest.TestCase):
+    def test_streaming_candidate_is_a_reference_not_a_catalogue_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in MODULE.F0_DOCS:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("", encoding="utf-8")
+            path = "docs/research/moe-streaming-candidates.md"
+            (root / path).write_text("# Screening\nQwen3.5-35B-A3B", encoding="utf-8")
+            manifest = root / "uwp/models/manifest.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"models":[{"name":"qwen35-0.8b"}]}', encoding="utf-8")
+            repo = "Qwen/Qwen3.5-35B-A3B-GGUF"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = MODULE.main(["--root", tmp, "--lookup", "--format", "json",
+                                    repo, "QWEN35-0.8B", "unknown-model"])
+            self.assertEqual(code, 0)
+            candidate, shipped, unknown = json.loads(out.getvalue())
+            self.assertIsNone(candidate["catalogue_id"])
+            self.assertEqual(candidate["references"], [path + ":2"])
+            self.assertEqual(shipped["catalogue_id"], "qwen35-0.8b")
+            self.assertEqual(unknown["references"], [])
+            self.assertEqual(MODULE.f0_dedup(repo, *MODULE.local_sources(root))["verdict"], "REVIEW")
+
+    def test_incomplete_lookup_does_not_claim_no_matches(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()):
+            self.assertEqual(MODULE.main(["--root", tmp, "--lookup", "unknown"]), 1)
+
+    def test_markdown_explains_scope(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(MODULE.main(["--lookup", "Qwen3.5-35B-A3B"]), 0)
+        self.assertIn("does not establish runtime support", out.getvalue())
+        self.assertIn("moe-streaming-candidates.md:", out.getvalue())
 
 
 class EndToEnd(unittest.TestCase):
