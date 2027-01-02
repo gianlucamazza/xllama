@@ -64,6 +64,30 @@ TEST_CASE("resolve_session_params: one resolver for every surface (ADR 0007)") {
     CHECK(resolve_session_params("x", g, "D:\\m\\x\\", 0, 4).n_threads == 4);
 }
 
+TEST_CASE("resolve_session_params: the catalogue kv_q8 flag reaches a GGUF session only") {
+    CatalogueLoad g;
+    g.found = true;
+    g.gguf = true;
+    g.n_ctx = 4096;
+    CHECK_FALSE(resolve_session_params("m", g, "models/m", -1).kv_q8);
+    g.kv_q8 = true;
+    const auto on = resolve_session_params("m", g, "models/m", -1);
+    CHECK(on.kv_q8);
+    // Another KV type is another load: the hub does not reuse the session.
+    g.kv_q8 = false;
+    CHECK_FALSE(xllama::same_load(on, resolve_session_params("m", g, "models/m", -1)));
+
+    // ORT GenAI has no such cache type, and an entry that is not in the
+    // catalogue has no flag to read.
+    CatalogueLoad ort;
+    ort.found = true;
+    ort.kv_q8 = true;
+    CHECK_FALSE(resolve_session_params("m", ort, "models/m", -1).kv_q8);
+    CatalogueLoad absent;
+    absent.kv_q8 = true;
+    CHECK_FALSE(resolve_session_params("m", absent, "models/m", -1).kv_q8);
+}
+
 // #1076: a trained adapter loads its base's catalogue file and its own adapter.
 TEST_CASE("resolve_session_params: a trained adapter loads on its catalogue base") {
     CatalogueLoad g;
