@@ -15,6 +15,27 @@ process-wide). Code lives in
 `uwp/api-server.{h,cpp}` (WinRT `StreamSocketListener`), entirely under `#ifdef
 XLLAMA_UWP`; the Linux/CLI build is unaffected.
 
+## Check the connection
+
+Use the [Developer Mode edition](editions.md) on a trusted LAN. Keep xllama
+in the foreground. In **Settings → LAN API**, [set a token](#api-token-api-tokentxt),
+enable the listener and choose **Show address**. From a computer on the same
+network, replace the example IP and port with the displayed values. Use
+`/health` in place of the displayed `/v1` suffix.
+
+```bash
+curl -fsS --max-time 5 http://192.0.2.1:11434/health
+```
+
+Expect HTTP 200 and JSON with `"status": "ok"` and `"service": "xllama"`.
+[Discovery](#discovery-health-and-v1models) stays open even with a token.
+This checks the listener only. For inference, use the displayed client URL
+and supply the token as the API key when required.
+
+If the request times out, check the address and listener, then follow
+[troubleshooting](#troubleshooting). For overlapping requests, see
+[concurrency](#concurrency).
+
 ## Release compatibility
 
 For successful requests to `POST /v1/chat/completions`, choose the response
@@ -241,7 +262,7 @@ The probe discovers models, requests one harmless named function, validates its 
 
 For a separate Open WebUI qualification, pin the image tag and record its digest (for example [v0.13.5](https://github.com/open-webui/open-webui/releases/tag/v0.13.5) as a candidate). Follow the connection steps above. Use a workspace model backed by the discovered GGUF and turn off its built-in tools capability so their schemas do not consume the small model's context. In a new chat select that model, ask for a long count, observe incremental text, press **Stop**, then send a short prompt and record whether it completes. With Native function calling enabled, use **More → Tools** to select only a reviewed local `get_weather(city)` fixture returning `18 C, light rain`. Ask for the weather in Paris and inspect the proposed name, arguments and displayed follow-up. Record the version/digest, connection mode, enabled tools, model, package, device, observed outcomes and redacted transcript. Mark absent or unobservable steps explicitly. SDK fixture results do not qualify Open WebUI or console execution.
 
-**Troubleshooting**
+### Troubleshooting
 
 - `tools require a GGUF chat template` (`error.code`
   `tools_unsupported_for_model` on ONNX) means the selected model cannot
@@ -251,9 +272,8 @@ For a separate Open WebUI qualification, pin the image tag and record its digest
   `context_length_exceeded`) means the rendered prompt and reply reserve
   exceed the context. With `error.param` set to `tools`, reduce the tool
   inventory. With `messages`, shorten the messages.
-- Model list empty or a connection error: `curl http://<console IP>:<port>/health`
-  from the Open WebUI machine, check xllama is in the foreground, and that both
-  are on the same network.
+- For an empty model list or a connection error, [check the connection](#check-the-connection)
+  from the Open WebUI machine.
 - Every connection to the API port times out although `xllama.log` says
   `api: listening` and Device Portal (11443) answers: the same package version
   was installed again in place (#603). Install a newer package revision; see
