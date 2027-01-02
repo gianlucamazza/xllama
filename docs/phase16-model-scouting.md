@@ -69,11 +69,19 @@ the row.
 
 ### F0 — dedup
 
+Search the local scouting notes, including [streaming decisions](research/moe-streaming-candidates.md),
+and the bundled manifest before querying the Hub. This works without llama.cpp
+or network access.
+
 ```bash
-grep -n -i "<candidate>" docs/model-matrix.md docs/model-selection.md \
-     docs/phase7-hypotheses.md docs/phase15-re-opt.md
-python3 -c "import json;print([m['name'] for m in json.load(open('uwp/models/manifest.json'))['models']])"
+python3 scripts/scout-desk.py --lookup "org/Model-1B-GGUF" "model-1b"
+python3 scripts/scout-desk.py --lookup --format json "org/Model-1B-GGUF"
 ```
+
+Each result gives the first matching line per source. Only a case-insensitive
+match of the entire query to a bundled ID fills `catalogue_id`. A repository
+name can differ from its catalogue ID. Follow the references to check the
+quantization, device and outcome. An empty result leaves support unknown.
 
 A hit in §F, in either "Do not reopen" list, or in the manifest is a **reject**,
 unless the candidate carries a **new fact** (new quant, new pin, new
