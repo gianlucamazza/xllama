@@ -177,8 +177,9 @@ the unsigned CI artifact with a throwaway certificate whose subject is the
 injected Publisher (needs `osslsigncode`), trusts that certificate on the
 console, deletes the key, and removes only an earlier install of the Store
 family: the Developer Mode package and its LocalState stay. A fresh Store
-install takes the **App** designation; the `[resources]` line says which
-(`app_memory_limit_mb=1024` is App). Later `deploy.sh` and
+install takes the **App** designation. Check it in Dev Home: tile → **View
+details** → **App type**. The Store build does not write the `[resources]` log
+line. Later `deploy.sh` and
 `validate-console.sh` calls reach the Store package with `XLLAMA_APP_ID`,
 which the script prints.
 
