@@ -224,7 +224,7 @@
       ]
     },
     {
-      "_comment": "Gemma-4-E2B (llama.cpp gemma4 arch). Console-validated 2026-07-14 with Q3_K_S (2.45 GB); generates full responses on long prompts (266 tok). Upgraded from UD-IQ2_M (2.29 GB) — the 2-bit quant collapsed to an immediate EOG on ~512-token declarative prompts (0 decode tok); Q3_K_S fixes that and is faster. Measured figures: docs/benchmarks.md. Heavy/advanced: >2GB (fine on GGUF — the ~2GB Dev Mode per-file limit does not apply). Direct from HF (>2GB exceeds the GitHub release 2GB asset limit; Gemma Terms apply — verify before mirroring). Not store: true — there is no in-app acceptance of the Gemma Prohibited Use Policy.",
+      "_comment": "Gemma-4-E2B (llama.cpp gemma4 arch). Console-validated 2026-07-14 with Q3_K_S (2.45 GB); generates full responses on long prompts (266 tok). Upgraded from UD-IQ2_M (2.29 GB) — the 2-bit quant collapsed to an immediate EOG on ~512-token declarative prompts (0 decode tok); Q3_K_S fixes that and is faster. Measured figures: docs/benchmarks.md. Heavy/advanced: >2GB (fine on GGUF — the ~2GB Dev Mode per-file limit does not apply). Direct from HF (>2GB exceeds the GitHub release 2GB asset limit). Apache-2.0 per Google's model card. Not store: true — its memory peak is over the Store budget.",
       "name": "gemma4-e2b",
       "display": "Gemma 4 E2B (GGUF · CPU · 2.45 GB, advanced)",
       "model_name": "Gemma 4 E2B",

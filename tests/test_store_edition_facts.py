@@ -208,5 +208,33 @@ class CurrentTreeTests(unittest.TestCase):
         self.assertTrue(any("does not call any model a default" in m for m in oks), oks)
 
 
+class LicenceMatrix(unittest.TestCase):
+    """Every catalogue id has a licence row; prose mentions do not count."""
+
+    def run_check(self, doc: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir()
+            (root / "docs/store-edition.md").write_text(doc, encoding="utf-8")
+            errors, oks = [], []
+            COHERENCE.check_licence_matrix({"a-1": {}, "b-2": {}}, errors.append, oks.append, root)
+            return errors, oks
+
+    def test_rows_cover_the_catalogue(self):
+        errors, oks = self.run_check("## Model licence matrix\n\n| `a-1` / `b-2` | MIT |\n\n## Next\n")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(oks), 1)
+
+    def test_an_id_without_a_row_fails(self):
+        errors, _ = self.run_check(
+            "## Model licence matrix\n\n| `a-1` | see `b-2` |\n\nb: `b-2`\n\n## Next\n\n| `b-2` | x |\n"
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("b-2", errors[0])
+
+    def test_a_missing_matrix_fails(self):
+        self.assertEqual(len(self.run_check("# nothing\n")[0]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
