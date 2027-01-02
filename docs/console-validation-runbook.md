@@ -414,7 +414,7 @@ Run an individual gate while debugging:
 
 `validate-api.sh compat` checks leases on a session the API loads. The console
 app's side needs the pad, on the same build
-([Model residency](api-endpoint.md#model-residency-keep_alive-apips)):
+([Model residency](api-models.md#model-residency-keep_alive-apips)):
 
 1. With the GUI's selected model resident after a GUI turn, `GET /api/ps`
    shows it with `owner` `console` and no `expires_at`. A native request for

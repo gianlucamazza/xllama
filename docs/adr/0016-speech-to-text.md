@@ -152,7 +152,7 @@ not a reliable gate.
    memory: it is never written to LocalState, history or logs.
 6. **Contract.** The LAN route follows OpenAI's
    `POST /v1/audio/transcriptions` subset documented in
-   [api-endpoint.md](../api-endpoint.md#audio-transcriptions-post-v1audiotranscriptions).
+   [api-endpoint.md](../api-media.md#audio-transcriptions-post-v1audiotranscriptions).
    It is discoverable through `capabilities.transcriptions` on `/health`,
    and the model appears in `/v1/models` with role `transcription`, never
    as a chat model. A model with another role is 400, as chat answers a

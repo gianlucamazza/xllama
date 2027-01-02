@@ -116,7 +116,9 @@ path checklist for discovery — descriptions are not repeated.
 [upstream.md](./upstream.md) ·
 [training-architecture.md](./training-architecture.md) ·
 [floppylm.md](./floppylm.md) (not an xllama engine; closed here 2026-10-01) ·
-[using-the-app.md](./using-the-app.md) · [api-endpoint.md](./api-endpoint.md) ·
+[using-the-app.md](./using-the-app.md) · [api-endpoint.md](./api-endpoint.md)
+(by topic: [chat](./api-chat.md), [models](./api-models.md), [embeddings](./api-embeddings.md),
+[images and audio](./api-media.md), [clients](./api-clients.md)) ·
 [model-selection.md](./model-selection.md) ·
 [recommended-config.md](./recommended-config.md) · [sdk/](./sdk/)
 

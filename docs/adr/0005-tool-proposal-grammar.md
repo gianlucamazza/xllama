@@ -124,4 +124,4 @@ GBNF of its own.
 - The failure text is now `grammar did not parse` for both sources, with the
   same 500 and SSE-error mapping.
 
-Contract: [api-endpoint.md](../api-endpoint.md#chat-response-format).
+Contract: [api-endpoint.md](../api-chat.md#chat-response-format).

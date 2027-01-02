@@ -507,7 +507,7 @@ lives in `residency` under the hub mutex; the LAN server's timer
 permit and the hub mutex like any job (permit, then hub, then its own timer
 mutex), and releases the session only if the snapshot is still the current,
 API-owned lease and its time is up. A reload, a renewal, a cancel or a GUI use
-makes an older snapshot stale. Protocol: [Model residency](api-endpoint.md#model-residency-keep_alive-apips).
+makes an older snapshot stale. Protocol: [Model residency](api-models.md#model-residency-keep_alive-apips).
 
 ## Routing (`routing_policy.h`)
 
@@ -936,7 +936,7 @@ Batches run serially and non-causal inputs use one physical microbatch bounded
 by both context and logical batch. ORT sessions report unsupported embeddings.
 The API keeps embedding catalogue entries out of chat model selection; it neither
 adds task prefixes nor stores vectors. Clients own retrieval/index storage.
-[API limits](api-endpoint.md#embeddings-apiembed-apiembeddings-v1embeddings) and
+[API limits](api-embeddings.md#embeddings-apiembed-apiembeddings-v1embeddings) and
 [catalogue status](model-matrix.md#g-embedding-api-catalogue-host-and-series-s-validated) own
 the protocol and measured inventory.
 
