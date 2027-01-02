@@ -4,7 +4,7 @@ Status: Accepted (2026-10-13)
 
 Accepted with the architecture plan for the local Enclosure subject.
 [ADR 0005](0005-tool-proposal-grammar.md) supersedes the original grammar
-decision. See the [LAN API contract](../api-endpoint.md#protocol-v1)
+decision. See the [LAN API contract](../api-chat.md#chat-completions-post-v1chatcompletions)
 for current request and response behavior.
 
 ## Context
@@ -34,7 +34,7 @@ by the template as specified in [ADR 0005](0005-tool-proposal-grammar.md).
 call, because the llama.cpp choice enum has no name.
 
 The LAN API checks ONNX tool support before loading or replacing the resident
-session. The [LAN API contract](../api-endpoint.md#protocol-v1) defines the error
+session. The [LAN API contract](../api-chat.md#chat-completions-post-v1chatcompletions) defines the error
 fields and the ONNX support boundary. A GGUF with
 no explicit chat template returns 400 `model has no chat template`. A template
 that renders without the schema (no offered tool name occurs more often with
@@ -50,7 +50,7 @@ client's `stop`. The template's preserved tokens (LFM2's
 other special token is still dropped.
 
 The LAN API uses `fit_tool_template` in `prompt_budget.h` to budget with the
-resident tokenizer. See the [LAN API contract](../api-endpoint.md#protocol-v1)
+resident tokenizer. See the [LAN API contract](../api-chat.md#chat-completions-post-v1chatcompletions)
 for history trimming and reply reservation.
 
 agent-runtime stays a `/v1` pass-through. The GUI chat path stays tool-free.
@@ -66,7 +66,7 @@ renders tools; [api-endpoint.md](../api-endpoint.md) lists the ones measured.
 Before ADR 0005, `lfm25-1.2b-instruct` could narrate after a correct call and
 return as plain text because the LFM2 parser expects generation to end after
 the call. This observation motivated the template-derived grammar. See the
-[LAN API model results](../api-endpoint.md#protocol-v1) for measured behavior.
+[LAN API model results](../api-chat.md#chat-completions-post-v1chatcompletions) for measured behavior.
 
 The UWP app links a static `llama-common` (`uwp/llama-common-uwp.vcxproj`,
 pre-built by `build-uwp.ps1`), not `llama.cpp/tools/server`.
@@ -75,7 +75,7 @@ Enclosure T0 rerun is outside this repository.
 
 Tool proposals with `stream: true` send SSE after complete generation and
 parsing. See the
-[LAN API contract](../api-endpoint.md#protocol-v1) for the response format.
+[LAN API contract](../api-chat.md#chat-completions-post-v1chatcompletions) for the response format.
 
 ## Alternatives
 
