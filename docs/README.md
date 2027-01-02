@@ -112,6 +112,7 @@ path checklist for discovery — descriptions are not repeated.
 [editions.md](./editions.md) ·
 [reuse-in-a-game.md](./reuse-in-a-game.md) ·
 [architecture.md](./architecture.md) ·
+[host-tests.md](./architecture/host-tests.md) ·
 [design-decisions.md](./design-decisions.md) ·
 [upstream.md](./upstream.md) ·
 [training-architecture.md](./training-architecture.md) ·
