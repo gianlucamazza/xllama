@@ -1078,6 +1078,7 @@ SessionParams CatalogueSessionParams(const std::string& model) {
         c.gguf = entry->kind == L"gguf";
         c.n_ctx = entry->n_ctx;
         c.gpu_layers = entry->gpu_layers;
+        c.kv_q8 = entry->kv_q8;
         c.lora = wstring_to_utf8(entry->lora);
         c.lora_scale = static_cast<float>(entry->lora_scale);
         c.base = wstring_to_utf8(trained_adapter_base(*entry));

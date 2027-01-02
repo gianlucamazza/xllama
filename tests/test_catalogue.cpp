@@ -49,6 +49,10 @@ TEST_CASE("catalogue: the shipped manifest parses whole") {
         CHECK(e.n_ctx == m.value("n_ctx", 0));
         CHECK(e.n_predict == m.value("n_predict", 0));
         CHECK(e.gpu_layers == m.value("gpu_layers", 0));
+        CHECK(e.kv_q8 == m.value("kv_q8", false));
+        // No shipped entry turns the q8_0 KV cache on: one that does goes
+        // through the model ladder first (docs/community-forks.md, 2027-01-02).
+        CHECK_FALSE(e.kv_q8);
         CHECK(e.headroom_mb == m.value("headroom_mb", 0));
         CHECK(e.store == m.value("store", false));
         // A model that loads per use as a transient job carries its measured
@@ -239,6 +243,22 @@ TEST_CASE("catalogue: store flag is a boolean and defaults to off") {
     CHECK(parse_catalogue(R"({"models":[{"name":"c","store":1}]})", &skipped).empty());
     REQUIRE(skipped.size() == 1);
     CHECK(skipped[0] == "c: store must be a boolean");
+}
+
+TEST_CASE("catalogue: kv_q8 is a boolean and defaults to off") {
+    const auto entries = parse_catalogue(R"({"models":[
+        {"name":"a","kind":"gguf","kv_q8":true},
+        {"name":"b","kind":"gguf","kv_q8":false},
+        {"name":"c","kind":"gguf"}
+    ]})");
+    REQUIRE(entries.size() == 3);
+    CHECK(entries[0].kv_q8);
+    CHECK_FALSE(entries[1].kv_q8);
+    CHECK_FALSE(entries[2].kv_q8);
+    std::vector<std::string> skipped;
+    CHECK(parse_catalogue(R"({"models":[{"name":"d","kv_q8":1}]})", &skipped).empty());
+    REQUIRE(skipped.size() == 1);
+    CHECK(skipped[0] == "d: kv_q8 must be a boolean");
 }
 
 TEST_CASE("catalogue: Store SKU filter drops images and entries over the App budget") {

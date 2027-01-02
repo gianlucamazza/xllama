@@ -1,0 +1,1 @@
+- **A catalogue entry can ask for a q8_0 KV cache.** A GGUF entry in the manifest may carry `"kv_q8": true`, which loads its session with a q8_0 KV cache and Flash Attention forced on. No shipped entry sets it, so nothing changes for the catalogue as released. Contributed by [@HaYanJongSeong](https://github.com/HaYanJongSeong).
