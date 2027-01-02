@@ -1,0 +1,84 @@
+{
+ "verdict": "FAIL",
+ "fixed": {
+  "max_abs_diff": 0.5,
+  "nmse": 0.001,
+  "top_k": 10,
+  "top_k_min": 0.8
+ },
+ "floor": {
+  "max_abs_diff": 3.0994415283203125e-06,
+  "nmse": 1.8630018274524133e-14
+ },
+ "limits": {
+  "max_abs_diff": 0.5,
+  "nmse": 0.001
+ },
+ "floor_raised_limits": false,
+ "rows": [
+  {
+   "position": 0,
+   "max_abs_diff": 0.0,
+   "nmse": 0.0,
+   "top1_match": true,
+   "top_k_overlap": 1.0,
+   "pass": true
+  },
+  {
+   "position": 1,
+   "max_abs_diff": 0.47390884160995483,
+   "nmse": 0.0008676827649911654,
+   "top1_match": true,
+   "top_k_overlap": 0.9,
+   "pass": true
+  },
+  {
+   "position": 2,
+   "max_abs_diff": 0.44975048303604126,
+   "nmse": 0.0007388079371376576,
+   "top1_match": true,
+   "top_k_overlap": 0.9,
+   "pass": true
+  },
+  {
+   "position": 3,
+   "max_abs_diff": 0.42778199911117554,
+   "nmse": 0.0006108965020597522,
+   "top1_match": true,
+   "top_k_overlap": 1.0,
+   "pass": true
+  },
+  {
+   "position": 4,
+   "max_abs_diff": 0.3891012668609619,
+   "nmse": 0.0006785610140398494,
+   "top1_match": true,
+   "top_k_overlap": 0.9,
+   "pass": true
+  },
+  {
+   "position": 5,
+   "max_abs_diff": 0.4843657314777374,
+   "nmse": 0.0009666309475831487,
+   "top1_match": true,
+   "top_k_overlap": 0.9,
+   "pass": true
+  },
+  {
+   "position": 6,
+   "max_abs_diff": 0.5365445613861084,
+   "nmse": 0.0008260442717985876,
+   "top1_match": true,
+   "top_k_overlap": 1.0,
+   "pass": false
+  },
+  {
+   "position": 7,
+   "max_abs_diff": 0.5011966228485107,
+   "nmse": 0.0009464720551601965,
+   "top1_match": true,
+   "top_k_overlap": 1.0,
+   "pass": false
+  }
+ ]
+}

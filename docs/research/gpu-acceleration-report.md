@@ -121,14 +121,15 @@ Each row is an experiment for an existing owner. Host means Linux or WARP; conso
 | E15 | D3D12 offload speeds up Qwen2.5-Coder-1.5B Q4_K_M, 100% d3d12-readable, the way it does Coder-3B               | CPU → `gpu_layers` 99 at the catalogue `n_ctx`                                           | as E11 ([declaration](evidence/2026-12-09-adr0010-control-qwen25-coder-1.5b/README.md))                           | Done 2026-12-10, no gain: decode ×1.43 [1.428, 1.437] ([result](evidence/2026-12-09-adr0010-control-qwen25-coder-1.5b/README.md#result)). Rule: as E11                                                                                                                 | console        | #422, #704         |
 | E16 | A Q4_K_M file makes Llama-3.2-3B d3d12-readable and D3D12 offload speeds it up the way it does Coder-3B        | catalogue Q3_K_S (21% readable) → Q4_K_M candidate, CPU → `gpu_layers` 99                | as E11, both arms on the candidate file ([declaration](evidence/2026-12-09-adr0010-control-llama32-3b/README.md)) | Done 2026-12-10, not passed: control and decode ×1.76 [1.749, 1.768] pass; working set + GPU 4304 MiB > 3584 ([result](evidence/2026-12-09-adr0010-control-llama32-3b/README.md#result)). Rule: as E11; a catalogue change also needs the candidate's H9 and CPU bench | console        | #422, #704         |
 
-The bounded #754 CPU reference uses distinct accumulation rules for F16 V.
-At the pinned GGML implementation, the short single-query path rounds each
-value update to FP16. The split single-query path at 512 keys accumulates each
-KV chunk in FP16 and combines the chunks in FP32. The 64-query tiled path
-accumulates values in FP32.
-The host fixture uses equal attention scores and a causal mask to isolate
-that distinction and checks the output's head/query order. A GPU parity
-campaign should record the applicable CPU path and compare both shapes.
+The bounded #754 CPU reference accumulates an F16 V in FP32 on every path
+since the v1.1.1 pin (upstream [#29810](https://github.com/ggml-org/llama.cpp/pull/29810)):
+the short single query, the split single query at 512 keys and the 64-query
+tile. At the v0.8.0 pin the two single-query paths rounded the running sum to
+FP16, per value update or per KV chunk, and the measurements recorded before
+the pin move were taken against that reference.
+The host fixture uses equal attention scores and a causal mask to check the
+accumulation and the output's head/query order. A GPU parity campaign should
+record the pin and compare both shapes.
 
 The [Series S Flash Attention diagnostic](../../bench/results/2026-12-12-d3d12-flash-attention-series-s/README.md)
 records the CPU FA off/on and automatic controls plus D3D12 dispatch

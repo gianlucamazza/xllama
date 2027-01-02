@@ -9,7 +9,7 @@
 #include <limits>
 #include <memory>
 
-TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumulation") {
+TEST_CASE("d3d12 flash reference accumulates F16 V in F32 for decode and tiled prefill") {
     constexpr int width = 64;
     constexpr int heads = 2;
     struct Shape {
@@ -19,9 +19,10 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
     };
 
     // Equal scores isolate accumulation and masking from exp and dot-product
-    // rounding. A single query uses FP16 V accumulation within each KV
-    // chunk. The split path at 512 keys adds the resulting partials in FP32.
-    // A tile of 64 queries accumulates V in FP32 throughout.
+    // rounding. Since llama.cpp v1.1 (upstream #29810) every path accumulates
+    // an F16 V in FP32: the single query, the split single query at 512 keys
+    // and the tile of 64 queries. Before, the single-query paths rounded the
+    // running sum to FP16, which this fixture told apart from FP32.
     for (const Shape shape : {Shape{1, 79, 1}, Shape{1, 512, 4}, Shape{64, 79, 1}}) {
         const int queries = shape.queries;
         const int keys = shape.keys;
@@ -70,38 +71,24 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
         ggml_build_forward_expand(graph, result);
         REQUIRE(ggml_graph_compute_with_ctx(ctx.get(), graph, threads) == GGML_STATUS_SUCCESS);
         const float* actual = ggml_get_data_f32(result);
-        const int slice = (keys + threads - 1) / threads;
 
         double max_reference_error = 0.0;
-        double max_fp32_difference = 0.0;
         for (int query = 0; query < queries; ++query) {
             const int count = visible(query);
             for (int h = 0; h < heads; ++h) {
                 for (int lane = 0; lane < width; ++lane) {
-                    float sum32 = 0.0f, partial16 = 0.0f, decode_sum = 0.0f;
-                    for (int row = 0; row < count; ++row) {
-                        const float value = ggml_fp16_to_fp32(v16[(h * keys + row) * width + lane]);
-                        sum32 += value;
-                        partial16 = ggml_fp16_to_fp32(ggml_fp32_to_fp16(partial16 + value));
-                        if ((row + 1) % slice == 0 || row + 1 == count) {
-                            decode_sum += partial16;
-                            partial16 = 0.0f;
-                        }
-                    }
-                    const float ref32 = sum32 * (1.0f / count);
-                    const float reference = queries == 1 ? decode_sum * (1.0f / count) : ref32;
+                    float sum32 = 0.0f;
+                    for (int row = 0; row < count; ++row)
+                        sum32 += ggml_fp16_to_fp32(v16[(h * keys + row) * width + lane]);
+                    const float reference = sum32 * (1.0f / count);
                     const float got = actual[(query * heads + h) * width + lane];
                     REQUIRE(std::isfinite(got));
                     max_reference_error = std::max(max_reference_error,
                                                    std::abs(static_cast<double>(got) - reference));
-                    max_fp32_difference =
-                        std::max(max_fp32_difference, std::abs(static_cast<double>(got) - ref32));
                 }
             }
         }
         CHECK(max_reference_error <= 1e-6);
-        if (queries == 1)
-            CHECK(max_fp32_difference > 1e-4);
     }
 }
 
