@@ -2219,8 +2219,9 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
     // The caller holds hub.mtx. Free the resident chat model first when the
     // pipeline would not fit next to it (#548).
     if (::xllama::make_room_for_transient_job_locked(
-            ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(diff::kDiffusionModel),
-            ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
+            ::xllama::session_hub(), diff::kDiffusionModel,
+            ::xllama::CatalogueHeadroomMb(diff::kDiffusionModel), ::xllama::working_set_mb(),
+            ::xllama::app_memory_limit_mb()))
         ::xllama::log_output(
             "[xllama] api: released the resident chat model to fit the image pipeline\n");
     const auto png_size = ::xllama::bridge::run_diffuse();
@@ -2367,7 +2368,7 @@ std::string handle_rerank_locked(const std::string& body, const char*& status,
 
     const auto started = std::chrono::steady_clock::now();
     if (::xllama::make_room_for_transient_job_locked(
-            ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(request->model),
+            ::xllama::session_hub(), request->model, ::xllama::CatalogueHeadroomMb(request->model),
             ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
         ::xllama::log_output(
             "[xllama] api: released the resident chat model to fit the reranker\n");

@@ -389,7 +389,7 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
                     winrt::init_apartment(); // MTA: run_diffuse uses ApplicationData
                     // Same residency rule as the Image dialog and the API (#548).
                     if (::xllama::make_room_for_transient_job(
-                            ::xllama::session_hub(),
+                            ::xllama::session_hub(), ::xllama::bridge::diffusion_model_id(),
                             ::xllama::CatalogueHeadroomMb(::xllama::bridge::diffusion_model_id()),
                             ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
                         log_write("[xllama] diffuse-inproc: released the resident chat model\n");

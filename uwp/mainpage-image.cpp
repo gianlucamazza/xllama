@@ -341,7 +341,7 @@ void MainPageController::StartDiffusion(::xllama::ComputeJobAdmission::Handle pe
             // Free the resident chat model first when the pipeline would not fit
             // next to it (#548); the permit is held, so the hub lock comes second.
             if (::xllama::make_room_for_transient_job(
-                    ::xllama::session_hub(),
+                    ::xllama::session_hub(), ::xllama::bridge::diffusion_model_id(),
                     ::xllama::CatalogueHeadroomMb(::xllama::bridge::diffusion_model_id()),
                     ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
                 ::xllama::log_output("[xllama] diffuse: released the resident chat model to fit "

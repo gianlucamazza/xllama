@@ -1079,12 +1079,12 @@ xllama::TrainingResult run_train_job_localized(const xllama::TrainingJob& job_in
     const std::size_t headroom = ::xllama::CatalogueHeadroomMb(model);
     const bool released = hub_lock == HubLockHeld::Yes
                               ? ::xllama::make_room_for_transient_job_locked(
-                                    hub, headroom, working_set_mb(), app_memory_limit_mb())
+                                    hub, model, headroom, working_set_mb(), app_memory_limit_mb())
                               : ::xllama::make_room_for_transient_job(
-                                    hub, headroom, working_set_mb(), app_memory_limit_mb());
+                                    hub, model, headroom, working_set_mb(), app_memory_limit_mb());
     if (released)
         log_output(std::string("[xllama] ") + who +
-                   ": released the resident chat model to fit the transcription model\n");
+                   ": released the resident chat model for the transcription model\n");
     ::xllama::asr::Transcriber transcriber(resolve_model_path(model));
     return transcriber.transcribe(input, language, hint, budget);
 }

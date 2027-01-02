@@ -45,23 +45,42 @@ TEST_CASE("transient job: release the chat session only when the job would not f
 TEST_CASE("transient job: make_room releases through the hub and bumps its generation") {
     using xllama::make_room_for_transient_job_locked;
     xllama::SessionHub hub;
-    CHECK_FALSE(make_room_for_transient_job_locked(hub, kSdTurbo, 4000, kLimit)); // none resident
+    CHECK_FALSE(make_room_for_transient_job_locked(hub, "sd-turbo-fp16", kSdTurbo, 4000,
+                                                   kLimit)); // none resident
     hub.session = std::make_unique<StubSession>();
     hub.model = "lfm25-8b-a1b";
     const auto gen = hub.generation;
-    CHECK_FALSE(make_room_for_transient_job_locked(hub, kSdTurbo, 1000, kLimit)); // fits
+    CHECK_FALSE(
+        make_room_for_transient_job_locked(hub, "sd-turbo-fp16", kSdTurbo, 1000, kLimit)); // fits
     CHECK(hub.session);
-    CHECK(make_room_for_transient_job_locked(hub, kSdTurbo, 3574, kLimit));
+    CHECK(make_room_for_transient_job_locked(hub, "sd-turbo-fp16", kSdTurbo, 3574, kLimit));
     CHECK_FALSE(hub.session);
     CHECK(hub.model.empty());
     CHECK(hub.generation == gen + 1);
+}
+
+TEST_CASE("transient job: two GenAI DirectML models are never loaded together") {
+    constexpr std::size_t kWhisperSmall = 1150; // catalogue headroom_mb, whisper-small-dml-fp16
+    const auto released = [&](const char* job, const char* resident, std::size_t limit) {
+        xllama::SessionHub hub;
+        hub.session = std::make_unique<StubSession>();
+        hub.model = resident;
+        return xllama::make_room_for_transient_job_locked(hub, job, kWhisperSmall, 345, limit);
+    };
+    const char* const dml = "whisper-small-dml-fp16";
+    CHECK(released(dml, "smollm2-360m-dml-fp16-v2", kLimit)); // fits, and still goes
+    CHECK(released(dml, "smollm2-360m-dml-fp16-v2", 0));      // also with no known limit
+    CHECK_FALSE(released(dml, "smollm2-360m-cpu-int4", kLimit));
+    CHECK_FALSE(released(dml, "lfm25-350m", kLimit));
+    CHECK_FALSE(released("whisper-base-cpu-fp32", "smollm2-360m-dml-fp16-v2", kLimit));
+    CHECK_FALSE(released("sd-turbo-fp16", "smollm2-360m-dml-fp16-v2", kLimit));
 }
 
 TEST_CASE("transient job: the unlocked form takes the hub lock itself") {
     xllama::SessionHub hub;
     hub.session = std::make_unique<StubSession>();
     hub.model = "lfm25-350m";
-    CHECK(xllama::make_room_for_transient_job(hub, 0, 345, kLimit));
+    CHECK(xllama::make_room_for_transient_job(hub, "unmeasured", 0, 345, kLimit));
     CHECK_FALSE(hub.session);
     CHECK(hub.mtx.try_lock()); // released on return
     hub.mtx.unlock();

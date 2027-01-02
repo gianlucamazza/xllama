@@ -495,6 +495,13 @@ only when the current working set plus the job model's measured headroom
 `app_memory_limit_mb`. A model without a measured headroom always releases. The
 Image dialog, the LAN API and `diffuse-inproc.flag` all apply it.
 
+**Two ONNX Runtime GenAI DirectML models cannot be loaded at the same time.**
+GenAI closes its process-wide DirectML objects when any DirectML model is
+destroyed (`Model::~Model` → `CloseDmlInterface()`), so the one that stays fails
+every later call with SEH `0xC0000005` (#1340, measured on Series S with
+1.18.0). `transient_job.h` releases the resident chat model before such a pair,
+whatever the memory.
+
 ## 6. Limited Thread Count
 
 **Problem**: Developer Mode apps share CPU resources. Xbox Series S has 8 Zen 2 cores; typically 6–7 are available.
