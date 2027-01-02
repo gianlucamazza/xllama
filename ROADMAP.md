@@ -59,9 +59,9 @@ a gamepad UI and an opt-in LAN integration surface. The
    [editions.md](docs/editions.md) compares the two. Store follow-ups:
    [#971](https://github.com/gianlucamazza/xllama/issues/971) and
    [#1047](https://github.com/gianlucamazza/xllama/issues/1047) to
-   [#1051](https://github.com/gianlucamazza/xllama/issues/1051). Licence
-   review and App versus Game measurements stay in the
-   [release readiness plan](docs/release-readiness.md).
+   [#1051](https://github.com/gianlucamazza/xllama/issues/1051). The
+   [Store edition rules](docs/store-edition.md) hold the licence review, and the
+   [release plan](docs/release-readiness.md) the App versus Game measurements.
    The research release still needs
    physical power and thermal evidence before a publication-grade Series S
    baseline, and matched device evidence before cross-platform claims.

@@ -61,7 +61,8 @@ The active consolidation program is [Engineering excellence execution — 2026-1
 | Version / current product state                                                          | [`../CHANGELOG.md`](../CHANGELOG.md), unreleased entries in [`../changelog.d/`](../changelog.d/README.md), + [`../ROADMAP.md`](../ROADMAP.md)                                                                                                             |
 | User-facing app release notes                                                            | [releases/](./releases/) (one file per cut; numbers still link to [benchmarks.md](./benchmarks.md))                                                                                                                                                       |
 | Package identity / install & migration path                                              | [install-release.md](./install-release.md) (user) + `AGENTS.md` Versioning (dev)                                                                                                                                                                          |
-| Release readiness (dual SKU, licence matrix, App vs Game gate)                           | [release-readiness.md](./release-readiness.md)                                                                                                                                                                                                            |
+| Store edition rules (dual SKU, model licences, packaging, generative-AI notes)           | [store-edition.md](./store-edition.md)                                                                                                                                                                                                                    |
+| Store release plan and App vs Game measurements (historical)                             | [release-readiness.md](./release-readiness.md)                                                                                                                                                                                                            |
 | Privacy policy (end-user draft)                                                          | [privacy.md](./privacy.md)                                                                                                                                                                                                                                |
 | Demo / screenshot capture and presentation edit                                          | [`../demo/demo-showcase-script.json`](../demo/demo-showcase-script.json) + [`../scripts/capture-demo-video.sh`](../scripts/capture-demo-video.sh) + [`../scripts/edit-demo-video.sh`](../scripts/edit-demo-video.sh) + [`./screenshots/`](./screenshots/) |
 | Phase 16 model-scouting campaign (funnel, ladder, workstream cards, verdicts)            | [phase16-model-scouting.md](./phase16-model-scouting.md)                                                                                                                                                                                                  |
@@ -114,7 +115,8 @@ path checklist for discovery — descriptions are not repeated.
 [device-portal.md](./device-portal.md) · [windows-dev-vm.md](./windows-dev-vm.md) ·
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
-[release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[store-edition.md](./store-edition.md) ·
+[release-readiness.md](./release-readiness.md) (historical) · [privacy.md](./privacy.md) ·
 [releases/v1.18.0.md](./releases/v1.18.0.md) ·
 [releases/v1.17.0.md](./releases/v1.17.0.md) ·
 [releases/v1.16.1.md](./releases/v1.16.1.md) ·
