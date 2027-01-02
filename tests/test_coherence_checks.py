@@ -85,9 +85,27 @@ class BuildWiringTests(Tree):
         self.assertEqual(self.errors, ["vcxproj missing personalize.cpp"])
 
 
+class AutopilotTests(Tree):
+    def test_dispatch_uses_only_the_requested_tree(self):
+        self.write({
+            "src/bridge/autopilot.cpp": 'kOps = {"first", "second"};',
+            "uwp/MainPage.cpp": 'if (a.op == "first") {}',
+            "uwp/mainpage-actions.cpp": 'if (a.op == "second") {}',
+        })
+        COHERENCE.check_autopilot_ops(self.errors.append, self.oks.append, self.root)
+        self.assertEqual(self.errors, [])
+        self.write({"uwp/mainpage-actions.cpp": 'if (a.op == "other") {}'})
+        COHERENCE.check_autopilot_ops(self.errors.append, self.oks.append, self.root)
+        self.assertEqual(self.errors, [
+            "autopilot op second is accepted by the validator but ApRun has no branch",
+            "ApRun has a branch for 'other', which validate_autopilot_script rejects",
+        ])
+
+
 class CodeDefaultTests(Tree):
     def files(self, extra=None):
         self.write({
+            "uwp/MainPage.cpp": "",
             "uwp/MainPage.h": "class MainPage {};\n",
             "include/xllama/app_settings.h": 'inline constexpr char kDefaultGpuModel[] = "gpu-m";\n',
             "include/xllama/routing_policy.h":
@@ -99,6 +117,12 @@ class CodeDefaultTests(Tree):
     def run_check(self):
         return COHERENCE.check_code_defaults({"gpu-m": {}}, self.root / "LICENSES",
                                              self.errors.append, self.oks.append, self.root)
+
+    def test_overlay_pin_uses_the_fixture_sources(self):
+        self.files()
+        self.write({"LICENSES/madebyollin-taesd-LICENSE": "fixture"})
+        self.run_check()
+        self.assertEqual(self.errors, ["MainPage.cpp TAESD overlay missing pinned MIT licence download"])
 
     def test_no_default_model_passes_and_returns_mainpage_h(self):
         self.files()
