@@ -1,7 +1,8 @@
 # Store and Developer Mode editions
 
 xllama has two console builds, both published. The Developer Mode edition is
-the one you sideload from this repository's Releases. The reduced edition
+the one you [sideload](install-release.md) from the
+[latest published release](https://github.com/gianlucamazza/xllama/releases/latest). The reduced edition
 (`XLLAMA_STORE_SKU`) is on the
 [Microsoft Store for Xbox](https://apps.microsoft.com/detail/9MVMXZJ6QTKP): version 1.12 went live on 2026-12-03. The
 table describes the code on `main`. A Store cell marked _after 1.13_ is not in

@@ -20,6 +20,7 @@ own them (uwp-constraints.md §14b and the F1 section of the scouting doc), and
 the architecture table from the checked-out pin, so this script holds no copy.
 
 Examples:
+  scripts/scout-desk.py --lookup Qwen/Qwen3.5-35B-A3B
   scripts/scout-desk.py Nanbeige/Nanbeige4.3-3B-GGUF
   scripts/scout-desk.py --n-ctx 4096 --format json org/a-GGUF org/b
   scripts/scout-desk.py --metadata-dir saved/ org/a-GGUF   # offline
@@ -40,6 +41,7 @@ HF = "https://huggingface.co"
 MIB = 1024 * 1024
 F0_DOCS = (
     "docs/model-matrix.md",
+    "docs/research/moe-streaming-candidates.md",
     "docs/model-selection.md",
     "docs/phase7-hypotheses.md",
     "docs/phase15-re-opt.md",
@@ -104,7 +106,7 @@ def candidate_terms(repo: str) -> list[str]:
     return terms
 
 
-def f0_dedup(repo: str, docs: dict[str, str], manifest_text: str) -> dict:
+def references(repo: str, docs: dict[str, str], manifest_text: str) -> list[str]:
     terms = candidate_terms(repo)
     hits = []
     for path, text in sorted(docs.items()) + [("uwp/models/manifest.json", manifest_text)]:
@@ -114,6 +116,11 @@ def f0_dedup(repo: str, docs: dict[str, str], manifest_text: str) -> dict:
                 line = low[: low.index(term)].count("\n") + 1
                 hits.append(f"{path}:{line}")
                 break
+    return hits
+
+
+def f0_dedup(repo: str, docs: dict[str, str], manifest_text: str) -> dict:
+    hits = references(repo, docs, manifest_text)
     if hits:
         return {"verdict": "REVIEW", "why": "already named in " + ", ".join(hits) +
                 "; a reopen needs a new fact (quant, pin or measurement)"}
@@ -290,9 +297,33 @@ def funnel_row(repo: str, info: dict, tree: list[dict], config: dict, ctx: dict,
 # ---- I/O -------------------------------------------------------------------------
 
 
+def local_sources(root: Path, *, require_all: bool = True) -> tuple[dict[str, str], str]:
+    docs = {p: (root / p).read_text(encoding="utf-8") for p in F0_DOCS
+            if require_all or (root / p).exists()}
+    return docs, (root / "uwp/models/manifest.json").read_text(encoding="utf-8")
+
+
+def lookup(root: Path, queries: list[str], output: str) -> None:
+    """Report textual leads and exact bundled IDs separately. No Hub or submodule."""
+    docs, manifest = local_sources(root)
+    ids = {name.lower(): name for name in catalogue_ids(json.loads(manifest)) if name}
+    rows = [{
+        "query": q,
+        "catalogue_id": ids.get(q.lower()),
+        "references": references(q, docs, manifest),
+    } for q in queries]
+    if output == "json":
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    print("Local references only. A mention does not establish runtime support.\n")
+    for row in rows:
+        print(f"- `{row['query']}` — exact catalogue ID: {row['catalogue_id'] or 'no exact match'}")
+        for hit in row["references"]:
+            print(f"  - `{hit}`")
+
+
 def load_context(root: Path) -> dict:
-    docs = {p: (root / p).read_text(encoding="utf-8") for p in F0_DOCS if (root / p).exists()}
-    manifest_text = (root / "uwp/models/manifest.json").read_text(encoding="utf-8")
+    docs, manifest_text = local_sources(root, require_all=False)
     return {
         "docs": docs,
         "manifest_text": manifest_text,
@@ -359,13 +390,27 @@ def markdown(rows: list[dict], n_ctx: int, ctx: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("repos", nargs="+", help="Hugging Face repo ids (org/name)")
+    ap.add_argument("repos", nargs="+", help="org/name, or local model names with --lookup")
     ap.add_argument("--n-ctx", type=int, default=2048, help="context for the KV term (default 2048)")
     ap.add_argument("--format", choices=("markdown", "json"), default="markdown")
-    ap.add_argument("--metadata-dir", type=Path,
-                    help="read <org>__<name>.{info,tree,config}.json here instead of the Hub")
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--lookup", action="store_true",
+                        help="find local references and exact catalogue IDs offline (F0 only)")
+    source.add_argument("--metadata-dir", type=Path,
+                        help="read <org>__<name>.{info,tree,config}.json here instead of the Hub")
     ap.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+
+    if args.lookup:
+        for query in args.repos:
+            if not re.fullmatch(r"(?:[\w.-]+/)?[\w.-]+", query):
+                ap.error(f"invalid model name: {query!r}")
+        try:
+            lookup(args.root, args.repos, args.format)
+        except (OSError, ValueError) as exc:
+            print(f"scout-desk: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     ctx = load_context(args.root)
     rows = []

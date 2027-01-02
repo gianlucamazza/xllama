@@ -146,9 +146,9 @@ Where to put a change:
 ## Testing
 
 Host suite is one doctest binary, `xllama-tests` (doctest v2.4.11, fetched by
-CMake). Which file covers what is the Unit test map in
-[docs/architecture.md](docs/architecture.md); register a new `test_*.cpp`
-there too. No doc keeps a case count: CI prints the case and assertion totals
+CMake). Register each new `test_*.cpp` in [tests/CMakeLists.txt](tests/CMakeLists.txt)
+and the [host unit test map](docs/architecture/host-tests.md).
+CI prints the case and assertion totals
 and does not pin them.
 
 ```bash
