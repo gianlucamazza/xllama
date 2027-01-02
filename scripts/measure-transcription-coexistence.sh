@@ -84,7 +84,7 @@ localstate_remember "$DEPLOY" "$PFN" "$TMP" api.flag model.txt settings.json
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 cleanup() {
 	stop_sampler
-	"${DEPLOY}" stop-app "$PFN" >/dev/null 2>&1 || true
+	"${DEPLOY}" stop-app "$PFN" >/dev/null || true
 	sleep 3
 	localstate_restore || true
 	rm -rf "$TMP"
