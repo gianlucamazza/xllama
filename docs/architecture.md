@@ -7,6 +7,18 @@ snapshot), the perf SSOT [benchmarks.md](benchmarks.md), and the AppContainer
 constraints SSOT [uwp-constraints.md](uwp-constraints.md) — those own the numbers
 and the sandbox limits; this file owns the structure.
 
+## Find a contract
+
+- **Product behaviour** → [UWP front end](#uwp-front-end-summary),
+  [LAN endpoint](#lan-http-endpoint-openai-compat) and [build variants](#build-variants-and-versioning).
+- **Inference engine** → [runtime dispatch](#inference-backends-and-runtime-dispatch),
+  [KV reuse](#kv-cache-reuse-both-backends), [session admission](#session-memory-admission)
+  and [streamed CPU admission](#streamed-cpu-memory-admission).
+- **Experimental results** → [probes](#probe-suite-bandwidth-heap-disk-gpu),
+  [logit parity](#logit-parity-harness) and [model validation](#model-validation-ladder-best-practice).
+- **Changing a contract** → [invariants](#invariants), [host tests](#unit-test-map-host-suite)
+  and [headless flags](#uwp-headless-flag-registry).
+
 ## Two pillars, two targets, one core
 
 xllama has two **platform pillars** that share C++ contracts but do not share
@@ -1318,7 +1330,11 @@ session policy, and for thinking: postprocess). Measured ≠ shipped without tha
 
 ## Model validation ladder (best practice)
 
-One direction, no parallel “truths”:
+For a support question, look up the exact model and quantization in the
+[model matrix](model-matrix.md) and check the [catalogue](../uwp/models/manifest.json).
+For an experimental MoE, follow the [streaming evidence](research/moe-streaming-candidates.md#how-to-check-a-model).
+Record the device, backend and execution path alongside the result.
+A successful host load alone leaves console validation open.
 
 ```text
 host Release smoke (quality + peak)
