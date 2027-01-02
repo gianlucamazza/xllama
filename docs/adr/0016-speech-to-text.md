@@ -189,12 +189,11 @@ not a reliable gate.
 
 Measured on Series S, as one console slot after v1.12. Status at acceptance:
 
-- **Partly met: the peak with Whisper next to each catalogue chat model**
-  (decides coexist-or-release per model). `whisper-base-cpu-fp32`'s
-  `headroom_mb` 650 is its increase over a 30 MiB probe process (1.12.0.2913,
-  #893, #962). Its fit next to `lfm25-8b-a1b` (3574 + 650 ≤ 5120 MB) is
-  computed from that number, not measured with a chat model resident.
-  Follow-up: #1140.
+- **Met for the 12 chat models on the console: the peak with Whisper next to
+  each catalogue chat model** (#1140). `whisper-base-cpu-fp32` adds
+  466–607 MB, inside its `headroom_mb` of 650, and no pair releases the chat
+  model
+  ([receipts](../../bench/results/2027-01-02-whisper-coexistence/README.md)).
 - **Partly met: 16 kHz mono against 48 kHz stereo input, and an intra-op
   thread sweep.** On Series S both inputs give the same text through the LAN
   route
@@ -214,12 +213,13 @@ Measured on Series S, as one console slot after v1.12. Status at acceptance:
   −35 dBFS give empty text, and three of the four words are right. The 0.40 s
   "sì" reads `C`. It has not run through whisper-small on Series S, and no
   breathing clip has been measured. Follow-up: #1143.
-- **Partly met: the peak of whisper-small on DML next to each chat model**,
-  since it adds about 1 GB of GPU memory. Alone it peaks at 1166 MiB over a
-  30 MiB process (`headroom_mb` 1150,
-  [receipts](../../bench/results/2026-12-01-whisper-small-dml/README.md))
-  plus 1039 MiB of GPU memory (#555). Neither is measured next to a resident
-  chat model, and the fit rule reads only the working set. Follow-up: #1141.
+- **Met for the same 12 models: the peak of whisper-small on DML next to each
+  chat model** (#1141). It adds 1073–1129 MB, inside its `headroom_mb` of 1150,
+  and about 1 GB of GPU memory, 2782 MB in use at most. The fit rule needs no
+  GPU term for these pairs
+  ([receipts](../../bench/results/2027-01-02-whisper-coexistence/README.md)).
+  Next to a chat model that is also a GenAI DirectML model it breaks the chat,
+  whatever the memory (#1340).
 
 ## Alternatives
 
@@ -244,7 +244,8 @@ contract without running any model itself.
 Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
 DML is the only measured configuration inside the bar (13.4 %). The GenAI DLL
 it needs ships from `vendor-dlls-v2` (#859). The owner approved shipping the
-model (#1061) before its peak next to the chat models was measured (#1141).
+model (#1061) before its peak next to the chat models was measured; the
+measurement (#1141) confirmed the headroom.
 On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
 GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.
 

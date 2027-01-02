@@ -1,0 +1,11 @@
+09:57:59.837 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[gcprobe] session_present=1 item_present=1 viable=0 encoder=0 presence_error=0 duration_us=96
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.00 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 317 MB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 32768) host 796 MB (weights 236, context 36, compute 524), device 0 MB, 110 MB in use
+[xllama] ws after model load: 368 MB
+[xllama] ws after context: 405 MB
+[xllama] session: can_shift=0 (memory_can_shift=1 n_swa=512) prefix_snapshot=0
+[xllama] session generate: n=8 prefill=58.2ms (20 tok) reuse=0 drafted=0 spec_accept=0 ttft=60.3ms decode=94.8ms peak_ws_mb=412 n_ctx=2048
+[xllama] session generate: n=8 prefill=12.5ms (1 tok) reuse=0 drafted=0 spec_accept=0 ttft=13.9ms decode=94.5ms peak_ws_mb=1541 n_ctx=2048
