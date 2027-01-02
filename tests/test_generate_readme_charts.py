@@ -102,6 +102,19 @@ class OutputTest(unittest.TestCase):
         for camp in policy["readme"]["context_sweeps"]:
             self.assertFalse(CHARTS.is_held(camp), camp)
 
+    def test_readme_shows_the_policy_models_and_benchmarks_all(self):
+        policy = json.loads((ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8"))["readme"]
+        out = CHARTS.render(ROOT, None)
+        rows = lambda text, marker: [
+            line for line in text.split(f"BEGIN GENERATED {marker}")[1].split("END GENERATED")[0].splitlines()
+            if line.startswith("| ") and "`" in line
+        ]
+        readme = rows(out["README.md"], "README MATRIX")
+        self.assertEqual(len(readme), len(policy["models"]))
+        for name in policy["models"]:
+            self.assertEqual(sum(f"`{name}`" in line for line in readme), 1, name)
+        self.assertGreater(len(rows(out["docs/benchmarks.md"], "FULL MODEL MATRIX")), len(readme))
+
     def test_splice_needs_exactly_one_block(self):
         with self.assertRaises(SystemExit):
             CHARTS.splice("no markers", "README MATRIX", "x", "README.md")
