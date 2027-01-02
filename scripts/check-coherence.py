@@ -2155,6 +2155,26 @@ def manifest_store_ids(cat: dict) -> set[str]:
     return {n for n, e in cat.items() if e.get("store")}
 
 
+def check_licence_matrix(cat, err, good, root: Path = ROOT) -> None:
+    """Every catalogue entry has a row in the licence matrix."""
+    # Nine entries were added without one before January 2027.
+    text = (root / "docs/store-edition.md").read_text(encoding="utf-8")
+    sec = re.search(r"^## Model licence matrix.*?(?=^## |\Z)", text, re.S | re.M)
+    if not sec:
+        err("docs/store-edition.md has no model licence matrix")
+        return
+    listed = {
+        name
+        for row in re.findall(r"^\| *(`[^|]*)\|", sec.group(0), re.M)
+        for name in re.findall(r"`([^`]+)`", row)
+    }
+    missing = sorted(set(cat) - listed)
+    if missing:
+        err(f"no licence row in docs/store-edition.md for: {', '.join(missing)}")
+    else:
+        good(f"licence matrix covers the {len(cat)} catalogue entries")
+
+
 def _md_table_cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
@@ -2623,6 +2643,7 @@ def main() -> int:
     mm_path = check_model_matrix(err, good)
     check_models_documented(cat, bench_only_models, mm_path, err, good)
     check_store_edition_facts(cat, err, good)
+    check_licence_matrix(cat, err, good)
     check_stale_sizes(sizes, err, good)
     check_evidence_files(err, good)
     check_conflict_markers(err, good)

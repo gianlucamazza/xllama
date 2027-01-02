@@ -470,7 +470,7 @@ ID@Xbox or a managed partner, and the Xbox apps FAQ says UWP based games are
 no longer accepted in the Xbox Store
 ([FAQ](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/frequently-asked-questions)).
 So neither manifest declares it, and the Store package runs as an **App**
-([release-readiness.md](release-readiness.md) D1). The Developer Mode Game
+([store-edition.md](store-edition.md) D1). The Developer Mode Game
 designation does not go through this capability either: on the Series S,
 `HasExpandedResources` returned 0 on every 2026-11-18 startup logged with
 `app_memory_limit_mb=5120`
