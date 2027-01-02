@@ -1,0 +1,15 @@
+09:51:11.848 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[gcprobe] session_present=1 item_present=1 viable=0 encoder=0 presence_error=0 duration_us=112
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.00 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 319 MB
+[xllama] ws after d3d12 init: 114 MB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.00 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 1693 MB (weights 1489, context 33, compute 171), device 1659 MB, 126 MB in use
+[xllama] ws after model load: 1622 MB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.34 MiB
+[xllama] ws after context: 1742 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=89147904 dxgi_available=1 dxgi_current_mb=1598 dxgi_budget_mb=3801
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=1
+[xllama] session generate: n=8 prefill=316.3ms (25 tok) reuse=0 drafted=0 spec_accept=0 ttft=317.5ms decode=190.8ms peak_ws_mb=1744 n_ctx=2048
+[xllama] session generate: n=8 prefill=98.7ms (8 tok) reuse=0 drafted=0 spec_accept=0 ttft=99.4ms decode=187.3ms peak_ws_mb=2341 n_ctx=2048

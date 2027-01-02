@@ -1,0 +1,25 @@
+hardware,package,whisper,chat_model,outcome,released,peak_before_mb,peak_after_mb,private_ws_before_mb,max_sampled_private_ws_mb,gpu_before_mb,max_sampled_gpu_mb,transcribe_s,chat_first_s,chat_after_s,chars,detail
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,lfm25-8b-a1b,ok,no,3578,4687,3506,4604,136,1176,13.453168,6.027688,0.944970,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,lfm25-8b-a1b,ok,no,3578,4180,3506,4100,160,160,3.076045,6.057434,0.993031,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,gemma4-e2b,ok,no,2728,3851,2656,3755,156,1190,13.418620,5.412073,0.621785,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,gemma4-e2b,ok,no,2728,3331,2656,3249,160,160,3.045736,5.461207,0.604728,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,llama32-3b,ok,no,1843,2972,1772,2886,158,1198,13.331382,3.978654,0.659869,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,llama32-3b,ok,no,1846,2453,1772,2375,160,160,2.968013,3.984113,0.658699,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,lfm2-2.6b,ok,no,1744,2867,1665,2771,1754,2782,13.391111,4.504090,0.326051,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,lfm2-2.6b,ok,no,1744,2341,1665,2258,1754,1754,3.095965,4.490299,0.308097,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,lfm25-1.2b-instruct,ok,no,920,2038,838,1940,912,1940,13.438503,2.857096,0.155335,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,lfm25-1.2b-instruct,ok,no,920,1515,838,1293,911,911,3.160868,2.924119,0.157969,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,qwen25-coder-1.5b,ok,no,1309,2429,1234,2334,160,1188,13.387274,2.947963,0.362722,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,qwen25-coder-1.5b,ok,no,1309,1915,1234,1828,160,160,2.993570,2.946992,0.367812,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,qwen25-coder-0.5b,ok,no,572,1695,496,1606,160,1194,13.312430,1.503939,0.174458,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,qwen25-coder-0.5b,ok,no,572,1171,496,1089,136,136,3.067135,1.418349,0.176329,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,gemma3-270m,ok,no,412,1541,341,1445,158,1198,13.397151,1.240968,0.161495,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,gemma3-270m,ok,no,412,1016,341,934,160,160,3.134799,1.248016,0.181832,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,lfm25-350m,ok,no,341,1464,270,1381,159,1186,13.385710,0.196218,0.126078,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,lfm25-350m,ok,no,341,944,270,862,158,158,3.151614,0.197193,0.127825,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,lfm25-230m,ok,no,324,1397,202,1302,160,1200,13.348152,0.604726,0.157267,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,lfm25-230m,ok,no,325,887,203,797,160,160,2.980966,0.607721,0.096993,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,smollm2-360m-cpu-int4,ok,no,,,305,1414,160,1200,13.266110,2.570849,0.248447,359,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,smollm2-360m-cpu-int4,ok,no,,,305,771,160,160,2.908082,2.454198,0.234917,355,chat=200 transcription=200 chat_after=200
+xbox-series-s-declared,1.18.0.4184,whisper-small-dml-fp16,smollm2-360m-dml-fp16-v2,fail,no,,,1516,2607,1601,2621,13.071859,5.943126,0.024524,359,chat=200 transcription=200 chat_after=500
+xbox-series-s-declared,1.18.0.4184,whisper-base-cpu-fp32,smollm2-360m-dml-fp16-v2,ok,no,,,1517,2100,1602,1602,2.998827,5.955768,0.821082,355,chat=200 transcription=200 chat_after=200
