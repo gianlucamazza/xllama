@@ -266,7 +266,7 @@ elif [[ "$STORE_SKU" == true ]]; then
 	echo ""
 	echo "==> Store package installed beside the Developer Mode app. Reach it with:"
 	echo "      XLLAMA_APP_ID=${XLLAMA_APP_ID} ./scripts/deploy.sh <command>"
-	echo "    A fresh install takes the App designation; check the [resources] line."
+	echo "    A fresh install takes the App designation; check App type in Dev Home (tile, View details)."
 else
 	echo ""
 	echo "==> LocalState was wiped by the uninstall. The console gates need:"
