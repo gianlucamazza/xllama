@@ -211,8 +211,10 @@ Measured on Series S, as one console slot after v1.12. Status at acceptance:
   ([receipt](https://github.com/gianlucamazza/xllama/issues/916#issuecomment-7290607933),
   1.12.0.3049, whisper-base): silence and pink noise at −60, −45 and
   −35 dBFS give empty text, and three of the four words are right. The 0.40 s
-  "sì" reads `C`. It has not run through whisper-small on Series S, and no
-  breathing clip has been measured. Follow-up: #1143.
+  "sì" reads `C`. Through whisper-small all four are right, but 36 of 36
+  breathing clips give invented text
+  ([receipts](../../bench/results/2027-01-02-whisper-words-breathing/README.md)).
+  Follow-up: #1343.
 - **Met for the same 12 models: the peak of whisper-small on DML next to each
   chat model** (#1141). It adds 1073–1129 MB, inside its `headroom_mb` of 1150,
   and about 1 GB of GPU memory, 2782 MB in use at most. The fit rule needs no
