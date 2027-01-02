@@ -2,6 +2,7 @@
 """Tests for check-coherence.py: heading anchors and the bench/results layout."""
 
 import importlib.util
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,46 @@ class Tree(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         return sorted(files)
+
+
+class DocGraphTests(Tree):
+    def check_tree(self, files, extra=None):
+        self.write(files)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        self.write(extra or {})
+        errors, oks = [], []
+        paths = COHERENCE.check_links(errors.append, oks.append, self.root)
+        COHERENCE.check_docs_reachable(paths, errors.append, oks.append, self.root)
+        return errors, oks
+
+    def test_scratch_readme_cannot_hide_a_tracked_page(self):
+        errors, _ = self.check_tree({
+            "docs/README.md": "[guide](guide/)",
+            "docs/guide/a.markdown": "[index](../README.md)",
+            "vendor/README.md": "[broken](missing.md)",
+        }, {"docs/guide/README.md": "[broken](missing.md)"})
+        self.assertEqual(errors, [])
+
+    def test_untracked_page_cannot_make_an_orphan_reachable(self):
+        errors, _ = self.check_tree({
+            "docs/README.md": "[guide](guide/)",
+            "docs/orphan.md": "# Alone",
+        }, {"docs/guide/temp.md": "[hidden](../orphan.md)"})
+        self.assertTrue(any("docs/orphan.md is not reachable" in e for e in errors))
+
+    def test_link_in_code_is_not_navigation(self):
+        errors, _ = self.check_tree({
+            "docs/README.md": "`[example](alone.md)` [bad](missing.md)",
+            "docs/alone.md": "# Alone",
+        })
+        self.assertTrue(any("broken links" in e and "missing.md" in e for e in errors))
+        self.assertTrue(any("docs/alone.md is not reachable" in e for e in errors))
+
+    def test_empty_tree_does_not_report_link_success(self):
+        errors, oks = self.check_tree({})
+        self.assertTrue(any("no tracked Markdown" in e for e in errors))
+        self.assertFalse(any("relative links OK" in msg for msg in oks))
 
 
 class DocAnchorTests(Tree):

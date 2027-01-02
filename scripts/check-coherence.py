@@ -23,6 +23,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import bench_roofline  # noqa: E402
+from coherence_docs import (  # noqa: E402
+    check_doc_anchors,
+    check_docs_index,
+    check_docs_reachable,
+    check_links,
+    tracked_files,
+)
 
 
 def mainpage_sources(root: Path = ROOT) -> str:
@@ -828,58 +835,6 @@ def check_capability_matrix(err, good, root: Path = ROOT) -> None:
             for s, c in counts.items()
         )
         good(f"uwp-constraints §15 capability matrix: {summary}")
-
-
-def tracked_files(root: Path, *patterns: str) -> list[str]:
-    """Repo-relative paths git tracks under `root`, optionally by pathspec."""
-    r = subprocess.run(
-        ["git", "ls-files", *patterns], cwd=root, capture_output=True, text=True, check=False
-    )
-    return [rel for rel in r.stdout.splitlines() if rel]
-
-
-_MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
-_EXPLICIT_ANCHOR = re.compile(r"""<[a-z0-9]+\b[^>]*?\b(?:id|name)=["']([^"']+)["']""", re.I)
-
-
-def _doc_anchors(text: str) -> set[str]:
-    return bench_roofline.heading_anchors(text) | set(_EXPLICIT_ANCHOR.findall(text))
-
-
-def check_doc_anchors(err, good, root: Path = ROOT, md_files=None) -> None:
-    """A `file.md#section` or `#section` link names a heading that exists.
-
-    The relative-link check stops at the file. A renamed heading left every
-    link to it pointing at the top of the page, and nothing said so.
-    """
-    if md_files is None:
-        md_files = [
-            rel for rel in tracked_files(root, "*.md", "*.markdown")
-            if not rel.startswith("vendor/")
-        ]
-    anchors: dict[Path, set[str]] = {}
-    broken, checked = [], 0
-    for rel in sorted(md_files):
-        doc = root / rel
-        text = doc.read_text(encoding="utf-8")
-        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
-        text = re.sub(r"`[^`\n]*`", "", text)
-        for link in _MD_LINK.findall(text):
-            if link.startswith(("http", "mailto:")) or "#" not in link:
-                continue
-            target, frag = link.split("#", 1)
-            dest = (doc.parent / target).resolve() if target else doc
-            if dest.suffix not in (".md", ".markdown") or not dest.is_file() or not frag:
-                continue
-            if dest not in anchors:
-                anchors[dest] = _doc_anchors(dest.read_text(encoding="utf-8"))
-            checked += 1
-            if frag not in anchors[dest]:
-                broken.append(f"{rel}: {link}")
-    for item in broken:
-        err(f"link to a heading that does not exist: {item}")
-    if not broken:
-        good(f"heading anchors resolve across {checked} Markdown links")
 
 
 _BRACES = re.compile(r"([\w./-]*)\{([\w.,-]+)\}([\w./-]*)")
@@ -2581,126 +2536,6 @@ def check_conflict_markers(err, good, root: Path = ROOT):
         err(f"merge conflict markers left in tracked files: {hits[:10]}")
     else:
         good("no merge conflict markers in tracked files")
-
-
-def check_links(err, good, root: Path = ROOT):
-    """Links."""
-    def check_links(md: Path, base: Path) -> list[str]:
-        broken: list[str] = []
-        # Fenced blocks and inline code spans hold C++ snippets whose lambdas
-        # (`[](std::string_view m){...}`) parse as markdown links — strip them
-        # before matching.
-        text = md.read_text(encoding="utf-8")
-        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
-        text = re.sub(r"`[^`\n]*`", "", text)
-        for link in re.findall(r"\]\(([^)]+)\)", text):
-            if link.startswith(("http", "#", "mailto:")):
-                continue
-            target = link.split("#")[0]
-            if not target:
-                continue
-            p = base / target
-            if not p.exists() and not (root / target).exists():
-                broken.append(link)
-        return broken
-
-    # Every Markdown file we own, not a hand-picked three: model-matrix.md is the
-    # status SSOT and is dense with relative links, and it was unguarded — a
-    # dangling link there survived a full green run.
-    # Ask git what we own instead of globbing the disk. Globbing scanned a
-    # contributor's `scripts/lora-spike/.venv/` and generated `training/out/`
-    # adapters — files CI never checks out, so the check passed there and could
-    # fail only locally, which makes the pre-push run untrustworthy. `git
-    # ls-files` also drops the llama.cpp submodule for free (one gitlink entry,
-    # no path separator), the same reason the AGENTS tree check above uses it.
-    md_exempt = ("vendor/",)  # vendored READMEs, owned by vendor-lifecycle-plan.md
-    r = subprocess.run(
-        ["git", "ls-files", "*.md", "*.markdown"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    md_files = sorted(
-        root / rel
-        for rel in r.stdout.splitlines()
-        if rel and not rel.startswith(md_exempt)
-    )
-    if not md_files:
-        err("no tracked Markdown files found — is this a git checkout?")
-    link_errors = 0
-    for path in md_files:
-        broken = check_links(path, path.parent)
-        if broken:
-            err(f"{path.relative_to(root)} broken links: {broken[:8]}")
-            link_errors += 1
-    if not link_errors:
-        good(f"relative links OK across {len(md_files)} Markdown files")
-    return md_files
-
-
-def check_docs_reachable(md_files, err, good, root: Path = ROOT):
-    """Every doc is reachable from docs/README.md."""
-    # docs/README.md is the index. A doc no link chain reaches from it is a fact
-    # nobody finds (two plans and two evidence bundles were orphaned this way).
-    # A link to a directory reaches its README.md, or, without one, every
-    # Markdown file in it and each subdirectory's README.md.
-    reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
-    docs_md = {
-        p for p in md_files if p.is_relative_to(root / "docs")
-    }
-
-    def doc_targets(md: Path) -> list[Path]:
-        text = md.read_text(encoding="utf-8")
-        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
-        out: list[Path] = []
-        for link in re.findall(r"\]\(([^)\s]+)\)", text):
-            if link.startswith(("http", "#", "mailto:")):
-                continue
-            tgt = (md.parent / link.split("#")[0]).resolve()
-            if tgt.is_dir():
-                readme = tgt / "README.md"
-                if readme.exists():
-                    out.append(readme)
-                else:
-                    out += sorted(tgt.glob("*.md"))
-                    out += sorted(tgt.glob("*/README.md"))
-            elif tgt.suffix in (".md", ".markdown"):
-                out.append(tgt)
-        return out
-
-    reached: set[Path] = set()
-    todo = [root / "docs/README.md"]
-    while todo:
-        cur = todo.pop()
-        if cur in reached or not cur.exists():
-            continue
-        reached.add(cur)
-        todo += doc_targets(cur)
-    orphans = sorted(
-        str(p.relative_to(root))
-        for p in docs_md - reached
-        if not str(p.relative_to(root)).startswith(reach_exempt)
-    )
-    for o in orphans:
-        err(f"{o} is not reachable from docs/README.md; add it to the index")
-    if not orphans:
-        good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
-
-
-def check_docs_index(err, good, root: Path = ROOT):
-    """Docs/README.md is an index: no perf figures, no release versions."""
-    idx = (root / "docs/README.md").read_text(encoding="utf-8")
-    idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
-    idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
-    idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
-    idx_bad += re.findall(
-        r"\b\d+\.\d+\.\d+\.\d+\b|(?<![\w/.-])v\d+\.\d+(?:\.\d+)?\b", idx_text
-    )
-    for hit in idx_bad:
-        err(f"docs/README.md carries {hit!r}; link the owning doc instead")
-    if not idx_bad:
-        good("docs/README.md holds no tok/s figure or release version")
 
 
 def check_health_patches(err, good, root: Path = ROOT):
