@@ -12,15 +12,24 @@ The shared core is C++17 under
 `include/xllama/` (WinRT-free, host-testable) and `src/bridge/`. Two front
 ends call it: `xllama-cli` on Linux, and the C++/WinRT UWP app in `uwp/`.
 
-Shipping inference is a **unified** build. At runtime, `*.gguf` goes through
-llama.cpp and everything else through ONNX Runtime GenAI + DirectML. The
-Linux CMake build is llama.cpp only (`XLLAMA_USE_LLAMA`). UWP ORT code stays
-under `#ifdef XLLAMA_USE_ORT` (`src/bridge/inference.cpp`), with RAII for the
-OGA handles in `include/xllama/ort_raii.h`.
+The unified UWP build dispatches GGUF to llama.cpp and ONNX models to
+ONNX Runtime GenAI. Linux defaults to llama.cpp. The optional
+[`linux-ort` preset](CMakePresets.json) enables the CPU GenAI backend
+with `XLLAMA_ENABLE_ORT`. Shared ORT code uses `XLLAMA_USE_ORT` and the
+RAII handles in `include/xllama/ort_raii.h`.
 
 `llama.cpp/` is a git submodule. Do not commit edits inside it. AppContainer
 fixes and backports of upstream fixes belong in `patches/` and are applied by
 `scripts/apply-llama-patches.sh`, for the Linux build as well as UWP.
+
+## Where to start
+
+- **App or API behaviour.** Check [runtime dispatch](docs/architecture.md#inference-backends-and-runtime-dispatch)
+  and the [LAN API](docs/api-endpoint.md) before changing a shared session.
+- **Model support.** Follow the [validation ladder](docs/architecture.md#model-validation-ladder-best-practice).
+  For streamed experts, start with the [checkpoint decision](docs/research/moe-streaming-candidates.md#how-to-check-a-model).
+- **Release work.** Check [versioning](#versioning) and the release PR for frozen paths.
+  Use the [PR checklist](#pull-request-guidelines) for verification and required jobs.
 
 ## Setup
 

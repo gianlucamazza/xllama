@@ -2,6 +2,23 @@
 
 Technical notes and design decisions for xllama.
 
+## Start with a task
+
+- **Install on Xbox.** [Compare editions](editions.md), then
+  [sideload Developer Mode](install-release.md) or follow the Store link in the comparison.
+  [Choose a model on first launch](using-the-app.md#first-launch--choose-a-model).
+- **Check a model.** Start with the [model matrix](model-matrix.md).
+  Check the [bundled catalogue](../uwp/models/manifest.json) for its ID,
+  [scouting](phase16-model-scouting.md#f0--dedup) for earlier decisions and
+  [streaming candidates](research/moe-streaming-candidates.md) for experimental MoE results.
+- **Connect a LAN client.** [Check the connection](api-endpoint.md#check-the-connection)
+  before choosing a client. Review [request concurrency](api-endpoint.md#concurrency)
+  when sharing the console with the chat UI.
+- **Verify a change.** Follow [Contributing](../CONTRIBUTING.md) and the
+  [test instructions](../AGENTS.md#testing). Find the contract in
+  [architecture](architecture.md) and the device steps in the
+  [console runbook](console-validation-runbook.md).
+
 ## Documentation principles
 
 1. **One fact, one home (SSOT).** Every current fact has a single authoritative

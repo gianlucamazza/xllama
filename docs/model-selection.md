@@ -14,9 +14,16 @@ sell models or apps. Design limits for what the catalogue may contain are in
 
 Operational criteria for choosing or evaluating a model for the xllama UWP build
 (Xbox Series S Developer Mode; no project measurements on Series X). Covers both backends — ONNX Runtime GenAI (CPU/DirectML)
-and llama.cpp (GGUF, CPU).
+and llama.cpp (GGUF, CPU with optional D3D12 offload).
+
+For GGUF, follow the [screening and validation steps](phase16-model-scouting.md#validation-ladder).
+The catalogue entry can request GPU layers. If the D3D12 backend or device
+is unavailable, loading uses the CPU. See [runtime dispatch](architecture.md#inference-backends-and-runtime-dispatch)
+for overrides and the operations that stay on the CPU.
 
 ## Hard limits (must pass)
+
+The table and selection sequence below apply to ONNX Runtime GenAI.
 
 | Constraint                              | Limit                                                                       | Source                       |
 | --------------------------------------- | --------------------------------------------------------------------------- | ---------------------------- |
@@ -165,10 +172,15 @@ catalogue grows:
    A USB import checks the ORT config, graph and every declared relative filename before copying, then verifies each copied catalogue file (size, and SHA-256 where pinned) before it publishes `.complete`.
    The app names a missing file and keeps interrupted imports unavailable until a completed retry.
    Optional fields: `kind` (`"ort-genai"` default; `"diffusion"` entries feed the
-   Image dialog and are hidden from the chat picker); `n_ctx` (session context size,
-   `0`/omit = shipping default 2048; coding models use `4096`); `role`
-   (`""` or `"coding"` — denser prompt-token estimate + coding system default on
-   the LAN API); and per-file `remote` (the flat asset name in the release when
+   Image dialog and are hidden from the chat picker). Read `n_ctx` from the
+   selected entry. Omitting it or setting it to zero selects the default.
+   The `"coding"` role changes the prompt estimate and LAN system prompt,
+   while the context window depends on the entry and backend. See
+   [catalogue session policy](architecture.md#catalogue-session-policy-n_ctx-role)
+   for defaults and limits and [the coding examples](using-the-app.md#model-tiers-chat-coding-thinking)
+   for two entries with different windows. A larger window allows more input,
+   but recall still depends on the model and the position of the information.
+   Per-file `remote` is optional (the flat asset name in the release when
    `filename` carries a subpath, e.g. `"filename": "unet/model.onnx"` +
    `"remote": "sd-turbo-fp16_unet_model.onnx"`). Per-file `role` marks a pin as
    `weight` / `data` (counts for installed-model verification) or `licence` /

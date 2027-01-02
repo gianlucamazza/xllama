@@ -1,10 +1,15 @@
 # Positioning
 
-What xllama is for, and what it does not claim. Structure lives in
-[architecture.md](architecture.md); numbers in [benchmarks.md](benchmarks.md);
-Release status in [release-readiness.md](release-readiness.md); LAN protocol in
-[api-endpoint.md](api-endpoint.md). Reuse of the inference core in a game is
-[reuse-in-a-game.md](reuse-in-a-game.md).
+Compare [Store and Developer Mode](editions.md) before choosing a build.
+The comparison describes `main`. Check the version notes for features
+available in your installed build. Get the reduced edition from the
+[Microsoft Store](https://apps.microsoft.com/detail/9MVMXZJ6QTKP) or the
+[latest published Developer Mode package](https://github.com/gianlucamazza/xllama/releases/latest).
+The [historical release plan](release-readiness.md) records the packaging decisions.
+
+For implementation details, see [architecture](architecture.md),
+[benchmarks](benchmarks.md), the [LAN protocol](api-endpoint.md) and
+[reuse of the inference core in a game](reuse-in-a-game.md).
 
 ## Thesis
 

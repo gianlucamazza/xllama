@@ -1,0 +1,4 @@
+model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions
+lfm25-1.2b-instruct,Q4_0,d3d12,2048,6,261.76,74.97,861,1160,678,3801,277,256,0,xbox-series-s-declared-t6-g99-noeog-proto2,2027-01-02T08:28:20Z,2,1058.2,1059.9,13.24,14.11,14.74,94,72,24064,18432
+lfm25-1.2b-instruct,Q4_0,d3d12,2048,6,251.92,76.47,861,1156,678,3801,277,256,0,xbox-series-s-declared-t6-g99-noeog-proto2,2027-01-02T08:28:37Z,3,1099.5,1101.4,12.97,13.57,15.73,94,72,24064,18432
+lfm25-1.2b-instruct,Q4_0,d3d12,2048,6,262.08,76.03,861,1151,678,3801,277,256,0,xbox-series-s-declared-t6-g99-noeog-proto2,2027-01-02T08:28:54Z,4,1056.9,1058.6,13.04,13.61,15.89,94,72,24064,18432

@@ -12,6 +12,24 @@ Sizes below come from public file listings and third-party pages (sources at
 the end). They are desk figures: read the exact byte count from the chosen
 repository before a download, and bind it by SHA-256 in the campaign.
 
+## How to check a model
+
+1. **Identify the artifact.** Match the exact checkpoint, quantization and revision.
+   Check the [screening filters](#filters) and [excluded candidates](#not-on-the-list).
+2. **Check execution.** Read the [evidence table](#architecture-and-execution-evidence-2026-12-30)
+   for the requested host or console, CPU or GPU, and resident or streamed path.
+   A fixture tests an architecture. A checkpoint run tests real weights.
+3. **Check availability.** Use the [integration report](moe-upstream-readiness.md#current-stage-and-documentation-ownership)
+   for outstanding work and the [model matrix](../model-matrix.md) for product status.
+   Report missing evidence as unverified. Reserve failure for a recorded failed test.
+
+For example, [the Qwen scan](https://github.com/gianlucamazza/xllama/issues/907)
+identified `qwen35moe` for Qwen3.5-35B-A3B. The Q4_K_M estimate exceeded
+this campaign's disk budget. That screening decision leaves execution unverified.
+The [Qwen3 header checks](#header-qualification-for-qwen-deepseek-and-ling-2026-11-28)
+cover different checkpoints. To reconsider a smaller conversion, start with
+its actual file size and [resident memory requirements](../architecture.md#streamed-cpu-memory-admission).
+
 ## Architecture and execution evidence, 2026-12-30
 
 The rows describe the specific checkpoints below. A GGUF quantization label describes a file recipe. Expert matrix types, offsets, strides and quantization block sizes still have to be read from each actual tensor. In the pinned loaders, separate gate/up expert weights have GGML dimensions `[embedding, expert_ff, experts]` and down has `[expert_ff, embedding, experts]`. Gemma's optional fused gate/up uses `[embedding, 2 × expert_ff, experts]`. The proposed provider streams only routed matrices. Shared and dense FFNs, router parameters, biases and scales stay resident with the model. Recurrent state belongs to the session. [Pinned model loaders and graphs](https://github.com/ggml-org/llama.cpp/tree/d81235049384534c167caea52b85a694f6103d14/src/models) · [xLlama routed weight names](../../src/bridge/moe_streaming.cpp).
@@ -71,12 +89,12 @@ A future CPU streaming trial would test whether they fit the runtime budget. Fix
 
 ## Filters
 
-A model enters the list only if all hold:
+The original screen used the following criteria. For a new campaign, repeat
+the checks against the selected llama.cpp revision and available storage.
 
-1. **Architecture on the llama.cpp pin** (`d812350`, `src/llama-arch.cpp`).
-   Whether the fork's provider defers the routed tensors of that architecture
-   is a separate check, done at PR 2 (#480); only `lfm2moe` has been run so
-   far.
+1. **Architecture on the screening revision** (`d812350`, `src/llama-arch.cpp`).
+   Check separately whether the provider defers the routed tensors for
+   that architecture ([#480](https://github.com/gianlucamazza/xllama/issues/480)).
 2. **Fits the LocalState volume.** `Q:` is 30 GiB shared by every sideloaded
    app, and xllama alone held 18.4 GB on 2026-11-15
    ([uwp-constraints.md §9](../uwp-constraints.md#9-disk-budget-developer-mode-partition)).
