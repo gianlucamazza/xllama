@@ -32,7 +32,8 @@ def _markdown_files(root: Path) -> list[str]:
 def _prose(md: Path) -> str:
     """Keep code examples such as C++ lambdas out of link validation."""
     text = re.sub(r"```.*?```", "", md.read_text(encoding="utf-8"), flags=re.DOTALL)
-    return re.sub(r"`[^`\n]*`", "", text)
+    # A span closes on a backtick run as long as the one that opened it.
+    return re.sub(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)", "", text)
 
 
 _MD_LINK = re.compile(r"\]\(([^)\s]+)\)")

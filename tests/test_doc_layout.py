@@ -63,6 +63,15 @@ class DocGraphTests(Tree):
         self.assertTrue(any("broken links" in e and "missing.md" in e for e in errors))
         self.assertTrue(any("docs/alone.md is not reachable" in e for e in errors))
 
+    def test_link_after_a_multi_backtick_span_is_navigation(self):
+        errors, _ = self.check_tree({
+            "docs/README.md": "Use `` ` `` [guide](guide.md) `command`. ``[code](alone.md)``",
+            "docs/guide.md": "# Guide",
+            "docs/alone.md": "# Alone",
+        })
+        self.assertEqual(len(errors), 1)
+        self.assertIn("docs/alone.md is not reachable", errors[0])
+
     def test_empty_tree_does_not_report_link_success(self):
         errors, oks = self.check_tree({})
         self.assertTrue(any("no tracked Markdown" in e for e in errors))
