@@ -25,11 +25,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bench_roofline  # noqa: E402
 
 
-def mainpage_sources() -> str:
+def mainpage_sources(root: Path = ROOT) -> str:
     """MainPageController is split across uwp/MainPage.cpp and uwp/mainpage-*.cpp
     (#549); checks that look for code in it read all of them, so moving a
     function between those files cannot make a check pass or fail by accident."""
-    uwp = ROOT / "uwp"
+    uwp = root / "uwp"
     files = [uwp / "MainPage.cpp", *sorted(uwp.glob("mainpage-*.cpp"))]
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
 
@@ -1305,7 +1305,7 @@ def check_catalogue(err, good, root: Path = ROOT):
 
 def check_code_defaults(cat, license_dir, err, good, root: Path = ROOT):
     """Code defaults."""
-    mp = mainpage_sources()
+    mp = mainpage_sources(root)
     taesd_license = license_dir / "madebyollin-taesd-LICENSE"
     if taesd_license.is_file():
         taesd_sha = hashlib.sha256(taesd_license.read_bytes()).hexdigest()
@@ -1835,7 +1835,7 @@ def check_autopilot_ops(err, good, root: Path = ROOT):
         ops = set(re.findall(r'"([a-z_]+)"', table.group(1)))
         if not ops:
             err("autopilot.cpp: kOps table is empty")
-        mpcpp = mainpage_sources()
+        mpcpp = mainpage_sources(root)
         missing = [o for o in sorted(ops) if f'a.op == "{o}"' not in mpcpp]
         for o in missing:
             err(
