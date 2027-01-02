@@ -146,9 +146,9 @@ Where to put a change:
 ## Testing
 
 Host suite is one doctest binary, `xllama-tests` (doctest v2.4.11, fetched by
-CMake). Which file covers what is the Unit test map in
-[docs/architecture.md](docs/architecture.md); register a new `test_*.cpp`
-there too. No doc keeps a case count: CI prints the case and assertion totals
+CMake). Register each new `test_*.cpp` in [tests/CMakeLists.txt](tests/CMakeLists.txt)
+and the [host unit test map](docs/architecture/host-tests.md).
+CI prints the case and assertion totals
 and does not pin them.
 
 ```bash
@@ -493,7 +493,7 @@ If you change a contract, update the owning doc in the same PR
 | Session ownership, runtime invariants             | `docs/architecture.md` and `docs/api-endpoint.md`                                                  |
 | Training lanes or Phase 11                        | `docs/training-architecture.md` and `training/README.md`                                           |
 | User-facing UI steps                              | `docs/using-the-app.md`                                                                            |
-| LAN routes                                        | `docs/api-endpoint.md`                                                                             |
+| LAN routes                                        | `docs/api-endpoint.md` (route table) and the `docs/api-*.md` page of the topic                     |
 | Bench CSV schema or numbers                       | `bench/README.md`, then regenerate `docs/benchmarks.md`                                            |
 | Release behaviour                                 | a fragment in `changelog.d/` (and `ROADMAP.md` when a phase closes)                                |
 | Package identity                                  | `docs/install-release.md` and this file's Versioning section                                       |

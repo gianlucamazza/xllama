@@ -147,7 +147,7 @@ std::string resolve_model_path(const std::string& filename) {
     // EnsureModelAsync writes LocalState\usb_model_root.txt with the drive root
     // after finding the model via KnownFolders.RemovableDevices; read it here
     // for the synchronous inference path. Omitted from Store SKU (no
-    // removableStorage capability — docs/release-readiness.md).
+    // removableStorage capability — docs/store-edition.md).
     {
         // UTF-8, written by the same helper (local_knob.h).
         const std::wstring usb_root = utf8_to_wstring(read_local_text("usb_model_root.txt"));

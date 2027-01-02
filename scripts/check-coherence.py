@@ -349,7 +349,7 @@ def check_tool_pins(err, good) -> None:
     must_state = {
         "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
         "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
-        "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+        "docs/api-clients.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
         "docs/architecture.md": ("DXC_VERSION",),
     }
     docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
@@ -1593,6 +1593,10 @@ def check_api_routes(err, good, root: Path = ROOT):
 
 def check_lan_api_defaults(api_doc, err, good, root: Path = ROOT):
     """LAN API defaults: the headers own them, harnesses and docs follow."""
+    # The port is stated on the entry page, the recovery limit on the chat page.
+    chat_doc = root / "docs/api-chat.md"
+    if chat_doc.exists():
+        api_doc += "\n" + chat_doc.read_text(encoding="utf-8")
     # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
     # the scripts through scripts/lan_api_defaults.py. A harness that builds the
     # console URL with the literal port ignores API_PORT, and a doc that states
@@ -1622,13 +1626,13 @@ def check_lan_api_defaults(api_doc, err, good, root: Path = ROOT):
     stated_limits = [int(n) for n in re.findall(r"`kClientGoneRecoveryLimit`\D{0,40}?(\d+) s\b", api_doc)]
     if not stated_limits or any(n != limit_s for n in stated_limits):
         err(
-            f"api-endpoint.md: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
+            f"LAN API docs: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
             f"{stated_limits or 'nothing'}"
         )
     if stated_port and int(stated_port.group(1)) == port and stated_limits and all(
         n == limit_s for n in stated_limits
     ):
-        good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
+        good(f"LAN API docs state port {port} and recovery limit {limit_s} s")
 
 
 def check_personalize(err, good, root: Path = ROOT):
@@ -2151,6 +2155,26 @@ def manifest_store_ids(cat: dict) -> set[str]:
     return {n for n, e in cat.items() if e.get("store")}
 
 
+def check_licence_matrix(cat, err, good, root: Path = ROOT) -> None:
+    """Every catalogue entry has a row in the licence matrix."""
+    # Nine entries were added without one before January 2027.
+    text = (root / "docs/store-edition.md").read_text(encoding="utf-8")
+    sec = re.search(r"^## Model licence matrix.*?(?=^## |\Z)", text, re.S | re.M)
+    if not sec:
+        err("docs/store-edition.md has no model licence matrix")
+        return
+    listed = {
+        name
+        for row in re.findall(r"^\| *(`[^|]*)\|", sec.group(0), re.M)
+        for name in re.findall(r"`([^`]+)`", row)
+    }
+    missing = sorted(set(cat) - listed)
+    if missing:
+        err(f"no licence row in docs/store-edition.md for: {', '.join(missing)}")
+    else:
+        good(f"licence matrix covers the {len(cat)} catalogue entries")
+
+
 def _md_table_cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
@@ -2619,6 +2643,7 @@ def main() -> int:
     mm_path = check_model_matrix(err, good)
     check_models_documented(cat, bench_only_models, mm_path, err, good)
     check_store_edition_facts(cat, err, good)
+    check_licence_matrix(cat, err, good)
     check_stale_sizes(sizes, err, good)
     check_evidence_files(err, good)
     check_conflict_markers(err, good)

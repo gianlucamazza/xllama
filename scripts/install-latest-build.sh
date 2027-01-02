@@ -22,7 +22,7 @@
 # app: only an earlier install of the same Store family is removed, and the
 # Developer Mode package and its LocalState are left alone. The CI artifact is
 # unsigned; the script signs it with a throwaway certificate whose subject is
-# the package Publisher (osslsigncode, docs/release-readiness.md), trusts that
+# the package Publisher (osslsigncode, docs/store-edition.md), trusts that
 # certificate on the console and deletes the key. Later deploy.sh calls reach
 # the Store package with XLLAMA_APP_ID=<identity name>, which this prints.
 # No local Windows VM: packages come from GitHub Actions windows-2022 only.

@@ -414,7 +414,7 @@ Run an individual gate while debugging:
 
 `validate-api.sh compat` checks leases on a session the API loads. The console
 app's side needs the pad, on the same build
-([Model residency](api-endpoint.md#model-residency-keep_alive-apips)):
+([Model residency](api-models.md#model-residency-keep_alive-apips)):
 
 1. With the GUI's selected model resident after a GUI turn, `GET /api/ps`
    shows it with `owner` `console` and no `expires_at`. A native request for
@@ -667,7 +667,7 @@ For a release package, also record:
   supporting build to collect the feature-query JSON from that run.
   The run must be under the Game designation: an App run reports
   `GATE=CORRECTNESS-PASS`, which is not a release acceptance
-  ([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+  ([store-edition.md D1](store-edition.md#d1--game-vs-app-designation)).
   Replay with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv --hardware xbox-series-s --run-log RECEIPT.log`;
   the script keeps that run's log slice beside the receipt.
   Omitting `--hardware` checks the cases without asserting a SKU, including

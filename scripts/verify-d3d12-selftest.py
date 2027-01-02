@@ -41,7 +41,7 @@ PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
 GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # The selftest producer logs the process memory limit; uwp-constraints.md §5
 # maps it to the App or Game designation. Throughput floors assume Game
-# (release-readiness.md D1), so under App only the correctness gates apply.
+# (store-edition.md D1), so under App only the correctness gates apply.
 DESIGNATION_LINE = re.compile(r"^\[xllama\] d3d12be: app_memory_limit_mb=(\d+)$", re.M)
 DESIGNATIONS = {1024: "App", 5120: "Game"}
 UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs|q8_0) "
@@ -332,7 +332,7 @@ def main():
         print(f"Designation: {run[0]} (app_memory_limit_mb={run[1]})")
     print(f"Verified {count} distinct selftest cases")
     if run is not None and run[0] == "App":
-        # Not a release acceptance: published figures require Game (release-readiness.md D1).
+        # Not a release acceptance: published figures require Game (store-edition.md D1).
         print("Throughput gates not applicable under App\nGATE=CORRECTNESS-PASS")
     else:
         print("GATE=PASS")

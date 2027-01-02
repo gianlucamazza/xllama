@@ -2,6 +2,23 @@
 
 Technical notes and design decisions for xllama.
 
+## Start with a task
+
+- **Install on Xbox.** [Compare editions](editions.md), then
+  [sideload Developer Mode](install-release.md) or follow the Store link in the comparison.
+  [Choose a model on first launch](using-the-app.md#first-launch--choose-a-model).
+- **Check a model.** Start with the [model matrix](model-matrix.md).
+  Check the [bundled catalogue](../uwp/models/manifest.json) for its ID,
+  [scouting](phase16-model-scouting.md#f0--dedup) for earlier decisions and
+  [streaming candidates](research/moe-streaming-candidates.md) for experimental MoE results.
+- **Connect a LAN client.** [Check the connection](api-endpoint.md#check-the-connection)
+  before choosing a client. Review [request concurrency](api-endpoint.md#concurrency)
+  when sharing the console with the chat UI.
+- **Verify a change.** Follow [Contributing](../CONTRIBUTING.md) and the
+  [test instructions](../AGENTS.md#testing). Find the contract in
+  [architecture](architecture.md) and the device steps in the
+  [console runbook](console-validation-runbook.md).
+
 ## Documentation principles
 
 1. **One fact, one home (SSOT).** Every current fact has a single authoritative
@@ -61,7 +78,8 @@ The active consolidation program is [Engineering excellence execution — 2026-1
 | Version / current product state                                                          | [`../CHANGELOG.md`](../CHANGELOG.md), unreleased entries in [`../changelog.d/`](../changelog.d/README.md), + [`../ROADMAP.md`](../ROADMAP.md)                                                                                                             |
 | User-facing app release notes                                                            | [releases/](./releases/) (one file per cut; numbers still link to [benchmarks.md](./benchmarks.md))                                                                                                                                                       |
 | Package identity / install & migration path                                              | [install-release.md](./install-release.md) (user) + `AGENTS.md` Versioning (dev)                                                                                                                                                                          |
-| Release readiness (dual SKU, licence matrix, App vs Game gate)                           | [release-readiness.md](./release-readiness.md)                                                                                                                                                                                                            |
+| Store edition rules (dual SKU, model licences, packaging, generative-AI notes)           | [store-edition.md](./store-edition.md)                                                                                                                                                                                                                    |
+| Store release plan and App vs Game measurements (historical)                             | [release-readiness.md](./release-readiness.md)                                                                                                                                                                                                            |
 | Privacy policy (end-user draft)                                                          | [privacy.md](./privacy.md)                                                                                                                                                                                                                                |
 | Demo / screenshot capture and presentation edit                                          | [`../demo/demo-showcase-script.json`](../demo/demo-showcase-script.json) + [`../scripts/capture-demo-video.sh`](../scripts/capture-demo-video.sh) + [`../scripts/edit-demo-video.sh`](../scripts/edit-demo-video.sh) + [`./screenshots/`](./screenshots/) |
 | Phase 16 model-scouting campaign (funnel, ladder, workstream cards, verdicts)            | [phase16-model-scouting.md](./phase16-model-scouting.md)                                                                                                                                                                                                  |
@@ -95,11 +113,14 @@ path checklist for discovery — descriptions are not repeated.
 [editions.md](./editions.md) ·
 [reuse-in-a-game.md](./reuse-in-a-game.md) ·
 [architecture.md](./architecture.md) ·
+[host-tests.md](./architecture/host-tests.md) ·
 [design-decisions.md](./design-decisions.md) ·
 [upstream.md](./upstream.md) ·
 [training-architecture.md](./training-architecture.md) ·
 [floppylm.md](./floppylm.md) (not an xllama engine; closed here 2026-10-01) ·
-[using-the-app.md](./using-the-app.md) · [api-endpoint.md](./api-endpoint.md) ·
+[using-the-app.md](./using-the-app.md) · [api-endpoint.md](./api-endpoint.md)
+(by topic: [chat](./api-chat.md), [models](./api-models.md), [embeddings](./api-embeddings.md),
+[images and audio](./api-media.md), [clients](./api-clients.md)) ·
 [model-selection.md](./model-selection.md) ·
 [recommended-config.md](./recommended-config.md) · [sdk/](./sdk/)
 
@@ -114,7 +135,8 @@ path checklist for discovery — descriptions are not repeated.
 [device-portal.md](./device-portal.md) · [windows-dev-vm.md](./windows-dev-vm.md) ·
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
-[release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[store-edition.md](./store-edition.md) ·
+[release-readiness.md](./release-readiness.md) (historical) · [privacy.md](./privacy.md) ·
 [releases/v1.18.0.md](./releases/v1.18.0.md) ·
 [releases/v1.17.0.md](./releases/v1.17.0.md) ·
 [releases/v1.16.1.md](./releases/v1.16.1.md) ·

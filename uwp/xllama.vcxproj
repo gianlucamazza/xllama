@@ -52,7 +52,7 @@
     <!-- Lane B in-process training rides on the llama.cpp backend (ggml-opt). -->
     <XllamaDeviceTrainDefine Condition="'$(XllamaBackend)' == 'llamacpp' or '$(XllamaBackend)' == 'unified'">XLLAMA_DEVICE_TRAIN=1;</XllamaDeviceTrainDefine>
     <!-- Store SKU: strip research surfaces (LAN API, USB models, headless flags).
-         Default false keeps the Dev Mode package. See docs/release-readiness.md. -->
+         Default false keeps the Dev Mode package. See docs/store-edition.md. -->
     <XllamaStoreSku Condition="'$(XllamaStoreSku)' == ''">false</XllamaStoreSku>
     <XllamaStoreSkuDefine Condition="'$(XllamaStoreSku)' == 'true'">XLLAMA_STORE_SKU=1;</XllamaStoreSkuDefine>
     <!-- Injected copy from scripts/inject-store-identity.py (output path). Default is
@@ -231,7 +231,7 @@
     <AppxManifest Include="AppxManifest.xml" Condition="'$(XllamaStoreSku)' != 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
-    <!-- Store SKU: internetClient only (docs/release-readiness.md).
+    <!-- Store SKU: internetClient only (docs/store-edition.md).
          XllamaStoreManifest is the committed placeholder file, or a temp
          copy after identity injection. -->
     <AppxManifest Include="$(XllamaStoreManifest)" Condition="'$(XllamaStoreSku)' == 'true'">
@@ -507,7 +507,7 @@
   <!-- xllama UWP app -->
   <ItemGroup>
     <ClCompile Include="App.cpp" />
-    <!-- LAN API is Dev Mode only; omit from Store SKU link (docs/release-readiness.md). -->
+    <!-- LAN API is Dev Mode only; omit from Store SKU link (docs/store-edition.md). -->
     <ClCompile Include="api-server.cpp" Condition="'$(XllamaStoreSku)' != 'true'" />
     <ClCompile Include="chat-history.cpp" />
     <ClCompile Include="chat-markdown-view.cpp" />

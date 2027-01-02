@@ -23,7 +23,7 @@
 # The run's own log slice is kept as a sibling .log file and passed to the
 # verifier: its app_memory_limit_mb line decides App or Game. Under App only the
 # correctness gates apply (GATE=CORRECTNESS-PASS); the throughput floors assume
-# Game (docs/release-readiness.md D1). A --hardware run without that line fails.
+# Game (docs/store-edition.md D1). A --hardware run without that line fails.
 #
 # For a SKU-specific run, use --hardware xbox-series-s|xbox-series-x or
 # XLLAMA_BENCH_HARDWARE. Every device-produced CSV row must echo the declaration.
