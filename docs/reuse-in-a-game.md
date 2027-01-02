@@ -1,8 +1,9 @@
 # Reuse in a game
 
 xllama is MIT-licensed, so a studio could reuse its inference code in its own
-game. That path isn't built or tested: today xllama runs on the console as a
-Developer Mode app.
+game. The repository builds a [PC smoke](#gdk-pc-smoke) and a small
+[PC demo scene](#playable-scene) on the same core. Use in a console game isn't
+built or tested: on the console, xllama runs as an app.
 
 This note is the technical picture of that path. Product intent and honest
 limits live in [positioning.md](positioning.md). Public headers are summarised

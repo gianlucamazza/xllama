@@ -332,7 +332,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   model that is loaded, cannot be deleted: select another model in Settings
   first. A model is several hundred MB, and deleting it is how that space comes
   back. The LAN API does the same with `DELETE /api/delete`
-  ([api-endpoint.md](./api-endpoint.md#model-removal-delete-apidelete)).
+  ([api-endpoint.md](./api-models.md#model-removal-delete-apidelete)).
 
 - **Sampling** — Temperature, Top-p, Top-k, Repetition penalty, Max new tokens.
   Each of the first four shows the value a reply uses and where it comes from:
@@ -358,7 +358,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   Series S a 768 budget did not rescue the hard questions it cut. Saved as `sampling.reasoning_budget` in
   `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
   same rule per request
-  ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).
+  ([api-endpoint.md](./api-chat.md#reasoning-budget-reasoning_budget_tokens)).
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
@@ -420,7 +420,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   model under your conversation (the next pad turn transparently re-reads the
   full context). An Ollama client's `keep_alive` never expires or unloads a
   model you are using in the app
-  ([model residency](api-endpoint.md#model-residency-keep_alive-apips)). Without a token it is open
+  ([model residency](api-models.md#model-residency-keep_alive-apips)). Without a token it is open
   to every device on your network: enable it only on a trusted LAN; see [api-endpoint.md](api-endpoint.md).
   Under the address, the **API token** line says whether a token is on, off, or
   invalid, and names an `api-token.txt` uploaded since the API read it, which
@@ -432,7 +432,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   Type it in your client as the API key, hyphens included. **Remove token**
   turns the token off. These buttons act at once; **Save** and **Cancel** do not
   change them ([API token](api-endpoint.md#api-token-api-tokentxt)). Open WebUI: see
-  [api-endpoint.md § Open WebUI](api-endpoint.md#open-webui). Embedding models are API-only
+  [api-endpoint.md § Open WebUI](api-clients.md#open-webui). Embedding models are API-only
   and do not appear in the chat picker. If another GUI/API download is writing,
   provisioning reports a busy error; retry after that download completes.
 - **Dictation language**, **Dictation model**, **Dictation microphone** —

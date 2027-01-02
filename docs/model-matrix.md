@@ -430,7 +430,7 @@ full ladder: host smoke, host retrieval eval, and a Series S console bench again
 criteria posted first (see below). It is a third embedding model, next to the two,
 and replaces neither. The maximum BGE input is bounded by the API logical batch, not its
 larger catalogue context; see
-[API limits](api-endpoint.md#embeddings-apiembed-apiembeddings-v1embeddings).
+[API limits](api-embeddings.md#embeddings-apiembed-apiembeddings-v1embeddings).
 Process high-water marks do not establish a separate Nomic peak-memory bound.
 
 | Model                   | Catalogue            | Arch             | Quant  | Pooling | n_ctx | Width | License    | Host peak RSS | Status                                                                                                                                                         |
@@ -514,7 +514,7 @@ A new catalogue entry states both fields or neither, and adds its row here.
 ## G4. Rerank catalogue (#558)
 
 Cross-encoder rerankers score a query and a passage together. The LAN API
-serves them on [`POST /v1/rerank`](api-endpoint.md#rerank-post-v1rerank), each
+serves them on [`POST /v1/rerank`](api-embeddings.md#rerank-post-v1rerank), each
 request a transient job, for a model with catalogue role `rerank`. They are not
 chat models and stay out of the picker.
 

@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S. It comes in two editions: a reduced edition on the [Microsoft Store for Xbox](https://apps.microsoft.com/detail/9MVMXZJ6QTKP), and a Developer Mode app you sideload from this repository ([editions.md](docs/editions.md) has the split). The Developer Mode edition includes chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: LFM2.5-350M is recommended, and the first model you choose needs an internet connection to download.
+xllama runs language models locally on Xbox Series S and Series X. Chat on the console with a gamepad, or call it from other devices on your network. It is free, MIT-licensed, and not affiliated with or endorsed by Microsoft.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -12,109 +12,59 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22118437.svg)](https://doi.org/10.5281/zenodo.22118437)
 <!-- XLLAMA_DOI_END -->
 
-Supported on Series S and Series X. The project's own figures are measured on a Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia).
-On a Series S, the recommended model LFM2.5-350M generates text at **99.2 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
-
-xllama is an independent project, not affiliated with or endorsed by Microsoft.
-
-xllama is MIT-licensed, so a studio could reuse its inference code in its own game. That path isn't built or tested: today xllama runs on the console as a Developer Mode app.
-
-## Before you sideload
-
-- **Developer Mode sideload.** You activate Developer Mode with your own Partner Center developer account and accept Microsoft's [Developer Mode terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation). The reduced edition installs from the Microsoft Store instead; see [editions.md](docs/editions.md).
-- **Sideload only from this repository's [Releases](https://github.com/gianlucamazza/xllama/releases)** and check the SHA-256. The package is signed with a test certificate.
-- **The LAN API is off by default and has no authentication.** Turn it on only on a network you trust.
-- **Models come from third parties,** each under its own licence, and are downloaded separately.
-- Full notes: [docs/before-you-sideload.md](docs/before-you-sideload.md).
-
-## Quick start
-
-You only need a terminal for the checksum step ([full guide](docs/install-release.md)). Read [before you sideload](docs/before-you-sideload.md) first.
-
-1. Activate **Developer Mode** with Microsoft's [Xbox Dev Mode](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation) app from the Microsoft Store and your own Partner Center app developer account. **Xbox Dev Mode** is the Store app; **Developer Mode** is the console mode you switch into. After the switch, the console opens **Dev Home**.
-2. In Dev Home, open the **Home** tab → **Remote Access** → **Remote Access Settings**, enable **Xbox Device Portal**, set a username and password under **Authentication**, then open the URL listed under **Remote Access** in a browser (it has the form `https://<console-ip>:11443`). Accept the console's self-signed TLS certificate on first visit.
-3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.18.0.0 that is `xllama_1.18.0.4184_x64.msix`, `xllama_1.18.0.4184_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
-4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
-5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, **Choose a model** lists the catalogue with sizes and measured speeds, with LFM2.5-350M (~219 MB) preselected as recommended. The package contains no model, and nothing downloads until you pick one. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
-
-> The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
-
-Other ways in:
-
-- **Command-line sideload:** `./scripts/deploy.sh`, see [sideload from the command line](docs/install-release.md#install-from-the-command-line).
-- **Build the app from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md).
-- **Linux CLI (no console needed):**
-
-  ```bash
-  git submodule update --init --recursive && ./scripts/apply-llama-patches.sh
-  cmake --preset linux-release && cmake --build build/linux-release -j
-  ./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"   # --help lists the options
-  ```
-
-## Demo
-
 <img src="docs/media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
 
-The current app on the console, Developer Mode. The LAN API address is redacted.
+On a Series S, the recommended model LFM2.5-350M generates text at **99.2 tok/s** ([benchmarks](docs/benchmarks.md)). The project measures on Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia).
 
-Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
+## Install
+
+| Edition             | What you get                                                  | How                                                                   |
+| ------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Microsoft Store** | Chat with two small models                                    | [Get it on your Xbox](https://apps.microsoft.com/detail/9MVMXZJ6QTKP) |
+| **Developer Mode**  | Everything below: the full catalogue, the network API, images | [Install guide](docs/install-release.md)                              |
+
+[editions.md](docs/editions.md) compares the two. The app contains no model. On first launch you choose one; LFM2.5-350M (~219 MB) is recommended. After the download, chat works offline.
+
+Before you install the Developer Mode edition:
+
+- You need your own Partner Center developer account to activate Developer Mode.
+- Download only from this repository's [Releases](https://github.com/gianlucamazza/xllama/releases/latest) and check the SHA-256. The package is signed with a test certificate.
+- Read [before you sideload](docs/before-you-sideload.md) for the full notes.
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI. LFM2.5-350M is recommended. Other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)). The Store edition has fewer features; see [editions.md](docs/editions.md).
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default, and with no authentication unless you set the optional access token.** See [docs/api-endpoint.md](docs/api-endpoint.md).
-- **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
-- **Benchmarks** — headless tok/s and platform probes on the console, with every figure traceable to a committed run. See [the charts below](#models-and-performance-series-s), [docs/benchmarks.md](docs/benchmarks.md) and [bench/README.md](bench/README.md).
-- **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
+- **Chat** with a gamepad, in several turns, with [models for chat, coding and reasoning](docs/using-the-app.md#model-tiers-chat-coding-thinking).
+- **Use it from your network** through an OpenAI-compatible and Ollama API, with tool calls and embeddings.
+- **Generate images** with SD-Turbo. Powered by Stability AI.
+- **Measure** speed and memory on the console. Every published figure links to its run.
+- **Fine-tune** a small model on the console (experimental).
 
 ## Models and performance (Series S)
 
-Every figure below is generated from committed runs in [`bench/results/`](bench/results/) by `scripts/generate-readme-charts.py`; CI fails if the README falls out of date. Hugging Face collection: [xllama: GGUF models run on Xbox Series S](https://huggingface.co/collections/gianlucamazza/xllama-gguf-models-run-on-xbox-series-s-6aca0b32275cbe99dbf02d89).
-
-<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-decode.svg" alt="Bar chart: median decode and prefill tokens per second for each catalogue model on an Xbox Series S, coloured by backend, with the decode min-max of the recorded repeats." width="820">
-
-<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-speed-memory.svg" alt="Scatter chart: median decode tokens per second against peak RAM in MiB for each catalogue model on an Xbox Series S." width="720">
-
-<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-memory-context.svg" alt="Chart: peak working set in MiB against context length for the committed context sweeps on an Xbox Series S, with the app memory limit from the run notes and one refused load marked." width="720">
-
-Each chart states its source files, run dates and builds; not a speed claim beyond these runs. On llama.cpp d3d12, LFM2.5-1.2B is the GPU chat model. The v1.12.0 remeasure run notes do not state whether the app was designated as a Game. These figures are Developer Mode on Series S; Store (App-mode) speeds are not yet measured ([editions.md](docs/editions.md)).
+A few models to start from. All of them, with memory, context and prefill speed, are in the [full model table](docs/benchmarks.md#model-matrix).
 
 <!-- BEGIN GENERATED README MATRIX -->
 <!-- Generated by scripts/generate-readme-charts.py; do not edit by hand. -->
 <!-- prettier-ignore-start -->
-| Model | Use | Weights | Download | Context | Decode tok/s | Peak RAM MiB | Tool calls on device | Measured |
-| --- | --- | --- | ---: | ---: | --- | --- | --- | --- |
-| LFM2.5 230M `lfm25-230m` | chat (floor) | QAD GGUF Q4_0 | 149 MB | 2048 (app default) | 129.0 (llama.cpp CPU) | 237 | not measured | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv) |
-| LFM2.5 350M `lfm25-350m` | chat | QAD GGUF Q4_0 | 219 MB | 2048 (app default) | 99.2 (llama.cpp CPU) | 310 | not measured | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv) |
-| Gemma 3 270M `gemma3-270m` | chat | GGUF Q4_K_M | 253 MB | 2048 (app default) | 79.9 (llama.cpp CPU) | 366 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv) |
-| SmolLM2 360M `smollm2-360m-cpu-int4` | chat | ONNX int4 | 421 MB | set by the ONNX export | 71.9 (ONNX CPU) | 524 | not measured | [2026-12-02](bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv) |
-| Qwen3.5 0.8B `qwen35-0.8b` | chat | GGUF Q4_K_M | 533 MB | 2048 (app default) | 34.3 (llama.cpp CPU) | 715 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv) |
-| LFM2.5 1.2B Instruct `lfm25-1.2b-instruct` | chat (balanced) | QAD GGUF Q4_0 | 696 MB | 4096 | 76.0 (llama.cpp d3d12 GPU)<br>40.2 (llama.cpp CPU) | 861 (llama.cpp d3d12 GPU)<br>777 (llama.cpp CPU) | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)<br>[2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv) |
-| SmolLM2 360M `smollm2-360m-dml-fp16-v2` | chat | ONNX fp16 | 729 MB | set by the ONNX export | 41.2 (ONNX DirectML GPU) | 1206 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv) |
-| Qwen3 1.7B `qwen3-1.7b` | chat | GGUF Q4_K_M | 1107 MB | 2048 (app default) | 21.8 (llama.cpp CPU) | 1398 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
-| SmolLM2 1.7B `smollm2-1.7b-cpu-int4` | chat | ONNX int4 | 1478 MB | set by the ONNX export | 21.0 (ONNX CPU) | 2324 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv) |
-| Llama 3.2 3B `llama32-3b` | chat (1.54 GB, advanced) | GGUF Q3_K_S | 1543 MB | 2048 (app default) | 14.1 (llama.cpp CPU) | 1827 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv) |
-| LFM2 2.6B `lfm2-2.6b` | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 39.0 (llama.cpp d3d12 GPU)<br>18.0 (llama.cpp CPU) | 1705 (llama.cpp d3d12 GPU)<br>1626 (llama.cpp CPU) | not measured | [2026-12-10](bench/results/2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog.csv)<br>[2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
-| Granite 4.2 3B `granite42-3b` | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 2567 | not measured | [2026-12-01](bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
-| Gemma 4 E2B `gemma4-e2b` | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 2731 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
-| Granite 4.0 H Tiny `granite40-h-tiny` | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 3100 | not measured | [2026-11-24](bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
-| LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
-| Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
-| Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 8192 | 25.8 (llama.cpp CPU) | 1175 | not measured | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
-| LFM3 1.7B `lfm3-1.7b` | thinking | QAD GGUF Q4_0 | 1050 MB | 8192 | not measured | not measured | not measured | not measured |
+| Model | Use | Download | Decode tok/s | Measured |
+| --- | --- | ---: | --- | --- |
+| LFM2.5 350M `lfm25-350m` | chat | 219 MB | 99.2 (llama.cpp CPU) | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv) |
+| LFM2.5 1.2B Instruct `lfm25-1.2b-instruct` | chat (balanced) | 696 MB | 76.0 (llama.cpp d3d12 GPU)<br>40.2 (llama.cpp CPU) | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)<br>[2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv) |
+| LFM2 2.6B `lfm2-2.6b` | chat (quality) | 1564 MB | 39.0 (llama.cpp d3d12 GPU)<br>18.0 (llama.cpp CPU) | [2026-12-10](bench/results/2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog.csv)<br>[2027-01-02](bench/results/2027-01-02-v1180-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
+| Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | 986 MB | 25.8 (llama.cpp CPU) | [2027-01-02](bench/results/2027-01-02-v1180-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
+| LFM3 1.7B `lfm3-1.7b` | thinking | 1050 MB | not measured | not measured |
 
-Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
+Xbox Series S, Developer Mode, median of the recorded repeats; dates link to the run. Different dates and builds are not a paired comparison.
 <!-- prettier-ignore-end -->
 <!-- END GENERATED README MATRIX -->
 
-Full matrix with prefill and long-prompt columns: [docs/benchmarks.md](docs/benchmarks.md#model-matrix). Which model to pick: [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking).
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-decode.svg" alt="Bar chart: median decode and prefill tokens per second for each catalogue model on an Xbox Series S, coloured by backend, with the decode min-max of the recorded repeats." width="820">
+
+These are Developer Mode figures; Store speeds are not yet measured. The table and chart come from the runs in [`bench/results/`](bench/results/). The models are also in a [Hugging Face collection](https://huggingface.co/collections/gianlucamazza/xllama-gguf-models-run-on-xbox-series-s-6aca0b32275cbe99dbf02d89).
 
 ## LAN API
 
-**Off by default, and with no authentication unless you set the optional access token.** Turn it on only on a network you trust. Its safeguards (off by default, and a `403` for requests from browser origins not in `api-origins.txt`) apply to builds published from this repository; an optional access token for the routes that change the console shipped in v1.14 ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Forks and other redistributed builds may not include them, so check before you turn on LAN access. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
-
-Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
+Turn it on in **Settings → LAN API**. It answers while xllama is in the foreground, one request at a time.
 
 ```bash
 curl -s http://<console-ip>:11434/v1/chat/completions \
@@ -122,18 +72,23 @@ curl -s http://<console-ip>:11434/v1/chat/completions \
   -d '{"model":"lfm25-350m","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-<img src="docs/media/xllama-lan-api.gif" alt="A terminal on the local network calling the xllama LAN API with curl and receiving a reply. The host is passed in $XLR_BASE_URL, not typed." width="720">
+**The API is off by default and has no authentication unless you set an [access token](docs/api-endpoint.md#api-token-api-tokentxt).** Turn it on only on a network you trust. Forks and other redistributed builds may not include the same safeguards.
 
-Each chat model carries its own sampling defaults (listed per model in `/v1/models`), so a request sets only what it wants to change, for that request only. The layers and an example are in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
+Routes, clients and limits: [docs/api-endpoint.md](docs/api-endpoint.md).
 
-## How it works
+## For developers
 
-Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); some catalogue models in ONNX format, on DirectML or the CPU.
-One resident session in the process — two models do not fit the console budget.
-UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
+One C++17 core serves a Linux command line and the Xbox app. GGUF models run on llama.cpp, on the CPU or on xllama's own Direct3D 12 backend; ONNX models run on ONNX Runtime. To try the command line, no console needed:
 
-[Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [UWP constraints](docs/uwp-constraints.md) · [Reuse in a game](docs/reuse-in-a-game.md)
+```bash
+git submodule update --init --recursive && ./scripts/apply-llama-patches.sh
+cmake --preset linux-release && cmake --build build/linux-release -j
+./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"   # --help lists the options
+```
+
+[Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Platform limits](docs/uwp-constraints.md) · [Build the Xbox app](docs/crossbuild-console.md) · [Contributing](CONTRIBUTING.md)
+
+The same core builds into [The Lantern Gate](demo/lantern-gate/README.md), a small PC demo with a character that answers questions. Use in a console game is untested; see [reuse in a game](docs/reuse-in-a-game.md).
 
 ## Documentation
 
@@ -158,16 +113,7 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 
 Index: [docs/README.md](docs/README.md)
 
-## Upstream contributions
-
-The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
-[docs/upstream.md](docs/upstream.md).
-
-## Contributing
-
-UWP packaging, compact models, benchmark methodology, and non-Windows
-developer documentation are the usual places to help. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Fixes sent to other projects: [docs/upstream.md](docs/upstream.md). Older screen recordings: [docs/screenshots](docs/screenshots/README.md).
 
 ## Support
 
@@ -216,4 +162,4 @@ the patches in [`patches/`](patches/README.md), and pinned by SHA-256 in
 Microsoft Corporation. Their licence texts and third-party notices are in
 [LICENSES/](LICENSES/) and [NOTICE](NOTICE).
 
-xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta, or with the Ollama project or Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.
+xllama is an independent open-source project by Gianluca Mazza, not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta, or with the Ollama project or Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.

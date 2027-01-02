@@ -338,7 +338,7 @@ exercises decode and seven-column prefill for all six weight types, plus
 floor is 55 GB/s, based on the [61.89 GB/s Series S receipt](../bench/results/d3d12-selftest-151804d-20261124.csv).
 Decode rows for the other five types retain the 100 GB/s floor.
 The floors assume the Game designation
-([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+([store-edition.md D1](store-edition.md#d1--game-vs-app-designation)).
 The verifier reads it from the run's `app_memory_limit_mb` log line. Under App it
 checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 

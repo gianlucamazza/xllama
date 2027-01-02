@@ -44,7 +44,7 @@ param(
     [int]$BuildRevision     = $(if ($env:GITHUB_RUN_NUMBER) { [int]$env:GITHUB_RUN_NUMBER } else { 0 }),
     # Store SKU: XLLAMA_STORE_SKU — no LAN API, no USB models, no headless flags;
     # AppxManifest.store.xml (internetClient only). Dev Mode remains the default.
-    # Identity is injected from the environment (see docs/release-readiness.md).
+    # Identity is injected from the environment (see docs/store-edition.md).
     # The package is unsigned: the test cert cannot sign a Store publisher.
     [switch]$StoreSku       = $false,
     # Compile the Store SKU against the committed placeholder manifest. No
@@ -82,7 +82,7 @@ if (-not (Test-Path $SlnPath)) {
 # stay in env; this script does not print them or put them on argv. The
 # committed Store manifest is never rewritten. Missing secrets fail closed —
 # no test-identity fallback. CompileOnly skips injection and uses the
-# placeholder file. See docs/release-readiness.md.
+# placeholder file. See docs/store-edition.md.
 # ---------------------------------------------------------------------------
 $InjectedStoreManifest = $null
 if ($StoreSku -and -not $CompileOnly) {
