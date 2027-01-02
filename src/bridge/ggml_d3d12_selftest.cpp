@@ -145,6 +145,18 @@ const SelftestCase kSelftestPrefillTailCases[] = {
     {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 5}, {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 9},
 };
 
+// #778 (d3d12-prefill-columns.txt = 8): the eight-column Q4_0 kernel on a full
+// tile, on a last tile that lacks one column and on one that holds a single
+// column, at both thread widths. They run after the tails above, whose
+// nine-column Q4_0 rows take this kernel too when the knob is 8.
+const SelftestCase kSelftestPrefillC8Cases[] = {
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 8},   {GGML_TYPE_Q4_0, "q4_0", 5, 256, 15},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 17},  {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 8},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 15}, {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 17},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 8},  {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 15},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 17},
+};
+
 // GPU q8 activation quantize (d3d12-gpu-quant.txt, ADR 0017), in place and
 // staged.
 const SelftestQuantCase kSelftestGpuQuantCases[] = {
@@ -823,9 +835,12 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
             continue;
         out->push_back(run_case(backend, sc));
     }
-    if (gpu().options.prefill_columns == 4)
+    if (gpu().options.prefill_columns >= 4)
         for (const auto& tail : kSelftestPrefillTailCases)
             out->push_back(run_case(backend, tail));
+    if (gpu().options.prefill_columns == 8)
+        for (const auto& c8 : kSelftestPrefillC8Cases)
+            out->push_back(run_case(backend, c8));
     if (gpu().options.gpu_quant)
         for (const auto& qc : kSelftestGpuQuantCases)
             out->push_back(run_quant_case(backend, qc));

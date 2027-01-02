@@ -20,6 +20,8 @@
         #include "ggml_d3d12_mmv_iq4_xs_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_c4_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_c4_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c8_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c8_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_k_c4_t128_dxil.h"
@@ -228,7 +230,7 @@ bool init_gpu(Gpu& g) {
         }
     }
     g.options.prefill_columns = options.prefill_columns;
-    if (g.options.prefill_columns == 4) {
+    if (g.options.prefill_columns >= 4) {
         const void* c4_blobs[kPsoRequiredCount][2] = {
             {kGgmlD3d12MmvQ40C4T64Dxil, kGgmlD3d12MmvQ40C4T128Dxil},
             {kGgmlD3d12MmvQ4KC4T64Dxil, kGgmlD3d12MmvQ4KC4T128Dxil},
@@ -237,7 +239,7 @@ bool init_gpu(Gpu& g) {
             {kGgmlD3d12MmvQ40C4T64DxilSize, kGgmlD3d12MmvQ40C4T128DxilSize},
             {kGgmlD3d12MmvQ4KC4T64DxilSize, kGgmlD3d12MmvQ4KC4T128DxilSize},
             {kGgmlD3d12MmvQ6KC4T64DxilSize, kGgmlD3d12MmvQ6KC4T128DxilSize}};
-        for (int i = 0; i < kPsoRequiredCount && g.options.prefill_columns == 4; ++i) {
+        for (int i = 0; i < kPsoRequiredCount && g.options.prefill_columns >= 4; ++i) {
             for (int wd = 0; wd < 2; ++wd) {
                 D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
                 pd.pRootSignature = g.pipelines.root.Get();
@@ -255,10 +257,30 @@ bool init_gpu(Gpu& g) {
                 }
             }
         }
-        if (g.options.prefill_columns != 4)
+        if (g.options.prefill_columns < 4)
             for (auto& row : g.pipelines.pso_c4)
                 for (auto& p : row)
                     p.Reset();
+    }
+    if (g.options.prefill_columns == 8) {
+        const void* c8_blobs[2] = {kGgmlD3d12MmvQ40C8T64Dxil, kGgmlD3d12MmvQ40C8T128Dxil};
+        const size_t c8_sizes[2] = {kGgmlD3d12MmvQ40C8T64DxilSize, kGgmlD3d12MmvQ40C8T128DxilSize};
+        for (int wd = 0; wd < 2; ++wd) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+            pd.pRootSignature = g.pipelines.root.Get();
+            pd.CS.pShaderBytecode = c8_blobs[wd];
+            pd.CS.BytecodeLength = c8_sizes[wd];
+            hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pipelines.pso_c8[wd]));
+            if (FAILED(hr)) {
+                // Keep the four-column kernels, which did create.
+                log_output("[xllama] d3d12: eight-column prefill unavailable: " +
+                           d3d12c::hr_message("CreateComputePipelineState(c8)", hr) + "\n");
+                g.options.prefill_columns = 4;
+                for (auto& p : g.pipelines.pso_c8)
+                    p.Reset();
+                break;
+            }
+        }
     }
     log_output("[xllama] d3d12: prefill_columns=" + std::to_string(g.options.prefill_columns) +
                "\n");

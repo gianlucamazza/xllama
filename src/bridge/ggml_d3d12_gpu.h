@@ -103,8 +103,10 @@ struct Gpu : d3d12c::CommandContext {
         ComPtr<ID3D12PipelineState> pso[kPsoCount][2]; // [type][0 = 64 threads, 1 = 128]
         unsigned optional_mmv = 0;                     // kD3d12OptionalMmv* bits that created
         // #778 opt-in four-column prefill: Q4_0 / Q4_K / Q6_K only, indexed
-        // like pso. Not created unless options.prefill_columns is 4.
+        // like pso. Not created unless options.prefill_columns is 4 or 8.
         ComPtr<ID3D12PipelineState> pso_c4[kPsoRequiredCount][2];
+        // The eight-column Q4_0 kernel, only with options.prefill_columns 8.
+        ComPtr<ID3D12PipelineState> pso_c8[2];
         ComPtr<ID3D12PipelineState> pso_get_rows; // Q6_K
         ComPtr<ID3D12PipelineState> pso_add_bias; // F32 bias ADD
         ComPtr<ID3D12PipelineState> pso_rms_norm;
@@ -158,7 +160,7 @@ struct Gpu : d3d12c::CommandContext {
         // Per-backend-lifetime counters, logged when the backend is freed.
         std::uint64_t n_calls = 0;
         std::uint64_t n_dispatches = 0; // MUL_MAT + GET_ROWS + ADD
-        std::uint64_t n_c4_dispatches = 0;
+        std::uint64_t n_c4_dispatches = 0, n_c8_dispatches = 0;
         std::uint64_t n_quant_dispatches = 0; // GPU q8 activation quantize
         double wall_ms = 0.0;
         double gpu_ms = 0.0;

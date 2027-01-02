@@ -15,7 +15,8 @@ literal to forget (scripts/lan_api_defaults.py does the same for the LAN API):
   mul_mat_cases           kSelftestCases[]          src/bridge/ggml_d3d12_selftest.cpp
   get_rows_cases          kSelftestGetRowsCases[]
   rope_cases              kSelftestRopeCases[]       (d3d12-rope.txt)
-  prefill_tail_cases      kSelftestPrefillTailCases[] (d3d12-prefill-columns.txt = 4)
+  prefill_tail_cases      kSelftestPrefillTailCases[] (d3d12-prefill-columns.txt = 4 or 8)
+  prefill_c8_cases        kSelftestPrefillC8Cases[] (d3d12-prefill-columns.txt = 8)
   gpu_quant_cases         kSelftestGpuQuantCases[]   (d3d12-gpu-quant.txt)
 
 The case lists are CSV keys, (type, n, k, ncols), in the order the selftest
@@ -49,6 +50,7 @@ class Contract(NamedTuple):
     get_rows_cases: list  # (n, k)
     rope_cases: list  # (type, head_dim, heads, tokens)
     prefill_tail_cases: list  # (type name, n, k, ncols)
+    prefill_c8_cases: list  # (type name, n, k, ncols)
     gpu_quant_cases: list  # (type, n, k, ncols)
 
     def speed_gated(self, typ, n, k, ncols):
@@ -108,12 +110,14 @@ def load(header=HEADER, source=SOURCE):
             raise RuntimeError(f"{source}: kSelftestRopeCases[] row not understood: {{{row}}}")
         name = rope_modes[m.group(1)] + ("_staged" if m.group(2) == "true" else "")
         rope.append((name, int(m.group(3)), int(m.group(4)), int(m.group(5))))
-    tail = []
-    for row in _table(s, "kSelftestPrefillTailCases", source):
-        m = re.fullmatch(r'GGML_TYPE_\w+\s*,\s*"(\w+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)', row)
-        if not m:
-            raise RuntimeError(f"{source}: kSelftestPrefillTailCases[] row not understood: {{{row}}}")
-        tail.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    prefill = {}
+    for table in ("kSelftestPrefillTailCases", "kSelftestPrefillC8Cases"):
+        prefill[table] = []
+        for row in _table(s, table, source):
+            m = re.fullmatch(r'GGML_TYPE_\w+\s*,\s*"(\w+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)', row)
+            if not m:
+                raise RuntimeError(f"{source}: {table}[] row not understood: {{{row}}}")
+            prefill[table].append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
     quant = []
     for row in _table(s, "kSelftestGpuQuantCases", source):
         m = re.fullmatch(
@@ -130,7 +134,8 @@ def load(header=HEADER, source=SOURCE):
         mul_mat_cases=cases,
         get_rows_cases=get_rows,
         rope_cases=rope,
-        prefill_tail_cases=tail,
+        prefill_tail_cases=prefill["kSelftestPrefillTailCases"],
+        prefill_c8_cases=prefill["kSelftestPrefillC8Cases"],
         gpu_quant_cases=quant,
     )
 

@@ -281,7 +281,16 @@ TEST_CASE("ggml_d3d12: dispatch planner") {
     }
     CHECK(d3d12_mm_dispatch(5, 4 * 65535, 4).ok);
     CHECK_FALSE(d3d12_mm_dispatch(5, 4 * 65535 + 1, 4).ok);
-    CHECK_FALSE(d3d12_mm_dispatch(5, 3, 2).ok); // only 1 and 4 have kernels
+    CHECK_FALSE(d3d12_mm_dispatch(5, 3, 2).ok); // only 1, 4 and 8 have kernels
+    CHECK_FALSE(d3d12_mm_dispatch(5, 3, 16).ok);
+    for (int cols = 0; cols <= 513; ++cols) {
+        const auto d8 = d3d12_mm_dispatch(5, cols, 8);
+        REQUIRE(d8.ok);
+        CHECK(d8.groups_x == (cols == 0 ? 0u : 2u));
+        CHECK(d8.groups_y == static_cast<unsigned>((cols + 7) / 8));
+    }
+    CHECK(d3d12_mm_dispatch(5, 8 * 65535, 8).ok);
+    CHECK_FALSE(d3d12_mm_dispatch(5, 8 * 65535 + 1, 8).ok);
     CHECK_FALSE(d3d12_mm_dispatch(std::numeric_limits<std::int64_t>::max(), 1, 4).ok);
     CHECK_FALSE(d3d12_mm_dispatch(5, std::numeric_limits<std::int64_t>::max(), 4).ok);
 }
@@ -289,10 +298,12 @@ TEST_CASE("ggml_d3d12: dispatch planner") {
 TEST_CASE("ggml_d3d12: four-column prefill needs an explicit knob, a batch and a c4 kernel") {
     CHECK(d3d12_prefill_columns("4") == 4);
     CHECK(d3d12_prefill_columns(" \t4\r\n") == 4);
-    for (const auto* config :
-         {"", "1", "0", "2", "-4", "44", "4garbage", "4\n1", "99999999999999999999999999"})
+    for (const auto* config : {"", "1", "0", "2", "-4", "44", "4garbage", "4\n1",
+                               "99999999999999999999999999", "88", "8x", "48", "16", "-8", "8 4"})
         CHECK(d3d12_prefill_columns(config) == 1);
     CHECK(d3d12_prefill_columns(std::string_view("4\0", 2)) == 1);
+    CHECK(d3d12_prefill_columns("8") == 8);
+    CHECK(d3d12_prefill_columns(" \t8\r\n") == 8);
 
     for (const auto t : {GGML_TYPE_Q4_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K}) {
         CHECK(d3d12_mm_columns_per_group(t, 2, 4) == 4);
@@ -303,6 +314,70 @@ TEST_CASE("ggml_d3d12: four-column prefill needs an explicit knob, a batch and a
     }
     for (const auto t : {GGML_TYPE_Q5_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ3_XXS})
         CHECK(d3d12_mm_columns_per_group(t, 512, 4) == 1); // no four-column kernel
+}
+
+TEST_CASE("ggml_d3d12: the knob at 8 adds an eight-column tile for Q4_0 batches of 8 or more") {
+    for (int cols = 0; cols <= 513; ++cols) {
+        const int small = cols > 1 ? 4 : 1;
+        CHECK(d3d12_mm_columns_per_group(GGML_TYPE_Q4_0, cols, 8) == (cols >= 8 ? 8 : small));
+        // The K quants have no eight-column kernel: 8 means 4 for them.
+        CHECK(d3d12_mm_columns_per_group(GGML_TYPE_Q4_K, cols, 8) == small);
+        CHECK(d3d12_mm_columns_per_group(GGML_TYPE_Q6_K, cols, 8) == small);
+        for (const auto t : {GGML_TYPE_Q5_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ3_XXS, GGML_TYPE_Q8_0})
+            CHECK(d3d12_mm_columns_per_group(t, cols, 8) == 1);
+        // The knob at 4 never selects it, and off is off.
+        CHECK(d3d12_mm_columns_per_group(GGML_TYPE_Q4_0, cols, 4) == small);
+        CHECK(d3d12_mm_columns_per_group(GGML_TYPE_Q4_0, cols, 1) == 1);
+    }
+}
+
+// The claim the console identity control of the eight-column kernel rests on:
+// its loads, its biased-nibble dot and its shared reduction give the bits of
+// the single-column kernel, on full tiles and on row and column tails.
+TEST_CASE("ggml_d3d12: eight-column Q4_0 twin equals the single-column emulation bit for bit") {
+    struct Shape {
+        int n, k, ncols;
+    };
+    for (const Shape c : {Shape{5, 256, 8}, Shape{5, 256, 9}, Shape{5, 256, 15}, Shape{5, 256, 17},
+                          Shape{4, 512, 16}, Shape{1, 256, 8}, Shape{7, 2048, 11},
+                          Shape{5, 4096, 8}, Shape{5, 4096, 15}, Shape{5, 4352, 17}}) {
+        CAPTURE(c.n);
+        CAPTURE(c.k);
+        CAPTURE(c.ncols);
+        std::mt19937 rng(778u + static_cast<unsigned>(c.n * 13 + c.k + c.ncols));
+        std::uniform_real_distribution<float> uni(-1.f, 1.f);
+        std::vector<float> wf(static_cast<std::size_t>(c.n) * c.k);
+        for (float& v : wf)
+            v = uni(rng);
+        const std::size_t row_bytes = ggml_row_size(GGML_TYPE_Q4_0, c.k);
+        const std::size_t w_bytes = row_bytes * c.n;
+        std::vector<std::uint8_t> q(w_bytes + 8); // slack for the single-column twin's loads
+        ggml_quantize_chunk(GGML_TYPE_Q4_0, wf.data(), q.data(), 0, c.n, c.k, nullptr);
+        const std::size_t x_stride = static_cast<std::size_t>(c.k) + 3;
+        const std::size_t y_stride = static_cast<std::size_t>(c.n) + 2;
+        std::vector<float> x(x_stride * c.ncols, 1e30f); // padding must never be read
+        for (int col = 0; col < c.ncols; ++col)
+            for (int i = 0; i < c.k; ++i)
+                x[col * x_stride + i] = uni(rng);
+
+        std::vector<float> one(y_stride * c.ncols, -7.f), eight(y_stride * c.ncols, -7.f);
+        d3d12_mmv_emulate(GGML_TYPE_Q4_0, q.data(), row_bytes, x.data(), x_stride, one.data(),
+                          y_stride, c.n, c.k, c.ncols);
+        std::size_t w_end = 0, xq_end = 0;
+        xllama::d3d12_mmv_q4_0_c8_emulate(q.data(), w_bytes, row_bytes, x.data(), x_stride,
+                                          eight.data(), y_stride, c.n, c.k, c.ncols, &w_end,
+                                          &xq_end);
+        // Every output, and the padding between output columns, bit for bit.
+        CHECK(std::memcmp(one.data(), eight.data(), one.size() * sizeof(float)) == 0);
+        // Reads end at most 2 bytes past each buffer, as the existing kernels'
+        // unaligned loads do; the weight buffer is padded for it
+        // (weights_alloc_size), and the tail must not grow with this kernel.
+        CHECK(w_end >= w_bytes);
+        CHECK(w_end <= w_bytes + 2);
+        const std::size_t xq_bytes = ggml_row_size(GGML_TYPE_Q8_0, c.k) * c.ncols;
+        CHECK(xq_end >= xq_bytes);
+        CHECK(xq_end <= xq_bytes + 2);
+    }
 }
 
 TEST_CASE("ggml_d3d12: kernel width follows K (D2a runs 1 and 2)") {
@@ -1776,7 +1851,7 @@ TEST_CASE("d3d12 backend options: read from the eight knob files, off unless ask
         if (n == "d3d12-bias-add.txt")
             return std::string("yes");
         if (n == "d3d12-prefill-columns.txt")
-            return std::string("8");
+            return std::string("16");
         return std::string();
     });
     CHECK(one.rope);
@@ -1785,6 +1860,14 @@ TEST_CASE("d3d12 backend options: read from the eight knob files, off unless ask
     CHECK_FALSE(one.dispatch_timing);
     CHECK(one.prefill_columns == 1);
     CHECK_FALSE(one.segment);
+
+    // "8" is the four-column profile plus the eight-column Q4_0 kernel (#778).
+    const auto eight = xllama::d3d12_backend_options_from([](const char* name) {
+        return std::string(name) == "d3d12-prefill-columns.txt" ? std::string("8\n")
+                                                                : std::string();
+    });
+    CHECK(eight.prefill_columns == 8);
+    CHECK_FALSE(eight.rope);
 }
 
 TEST_CASE("ggml_d3d12: resident KV context accepts the bounded catalogue configuration") {

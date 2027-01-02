@@ -34,7 +34,12 @@ CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 # The opt-in cases come from the contract too: d3d12-rope.txt (in the order the
 # selftest emits them), d3d12-prefill-columns.txt = 4 (#778, row and column
 # tails of the four-column prefill kernels) and d3d12-gpu-quant.txt (below).
+# d3d12-prefill-columns.txt = 8 runs those tails too (its nine-column Q4_0 rows
+# then take the eight-column kernel) and adds the eight-column cases. A package
+# whose eight-column pipelines failed logs prefill_columns=4, so the 8 profile
+# refuses it.
 PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
+PREFILL_COLUMNS_8_LOG = "[xllama] d3d12: prefill_columns=8"
 # d3d12-gpu-quant.txt = 1 (ADR 0017): the q8 copy the GPU wrote for a real
 # MUL_MAT against the host twin, byte for byte (rel_err is the mismatch
 # fraction, so 0), in place and staged.
@@ -57,6 +62,8 @@ def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
         expected.update(CONTRACT.rope_cases)
     if prefill_columns:
         expected.update(CONTRACT.prefill_tail_cases)
+    if prefill_columns == 8:
+        expected.update(CONTRACT.prefill_c8_cases)
     if gpu_quant:
         expected.update(CONTRACT.gpu_quant_cases)
     return expected
@@ -77,6 +84,10 @@ def designation(log):
 
 def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
            prefill_columns=False, throughput=True, gpu_quant=False, require_q8_0=False):
+    # prefill_columns: False, 4 (True, the four-column profile) or 8.
+    prefill_columns = 4 if prefill_columns is True else prefill_columns
+    if prefill_columns not in (False, 4, 8):
+        raise ValueError(f"invalid prefill_columns profile {prefill_columns!r}")
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
@@ -162,8 +173,10 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if rope and ([key for key in ordered if key in rope_keys] != CONTRACT.rope_cases
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
-    if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():
+    if prefill_columns == 4 and PREFILL_COLUMNS_LOG not in log.splitlines():
         raise ValueError("four-column prefill pipelines were not created in this run")
+    if prefill_columns == 8 and PREFILL_COLUMNS_8_LOG not in log.splitlines():
+        raise ValueError("eight-column prefill pipelines were not created in this run")
     if gpu_quant and GPU_QUANT_LOG not in log.splitlines():
         raise ValueError("GPU quantize pipelines were not created in this run")
     return len(seen)
@@ -293,6 +306,9 @@ def main():
     parser.add_argument("--require-rope", action="store_true")
     parser.add_argument("--require-prefill-columns", action="store_true",
                         help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
+    parser.add_argument("--require-prefill-columns-8", action="store_true",
+                        help="d3d12-prefill-columns.txt = 8: require those tail cases and the "
+                             "eight-column Q4_0 cases")
     parser.add_argument("--require-gpu-quant", action="store_true",
                         help="d3d12-gpu-quant.txt = 1: require the byte-exact GPU quantize rows")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
@@ -304,9 +320,14 @@ def main():
     args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
-                or args.require_prefill_columns or args.require_gpu_quant
+                or args.require_prefill_columns or args.require_prefill_columns_8
+                or args.require_gpu_quant
                 or args.require_q8_0 or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
+        if args.require_prefill_columns and args.require_prefill_columns_8:
+            raise ValueError("--require-prefill-columns and --require-prefill-columns-8 "
+                             "are different runs")
+        prefill = 8 if args.require_prefill_columns_8 else 4 if args.require_prefill_columns else False
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         run = designation(log)
         if args.capabilities:
@@ -315,7 +336,7 @@ def main():
             raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
-                           args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns,
+                           args.allow_unavailable_mmv, args.hardware, prefill,
                            throughput=run is None or run[0] == "Game",
                            gpu_quant=args.require_gpu_quant, require_q8_0=args.require_q8_0)
         # A SKU-bound run must state its designation; older receipts replay without it.

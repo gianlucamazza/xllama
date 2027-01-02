@@ -50,7 +50,10 @@ void backend_free(ggml_backend_t b) {
         if (g.options.gpu_quant)
             log_output("[xllama] d3d12: " + std::to_string(g.stats.n_quant_dispatches) +
                        " gpu quantize dispatches\n");
-        g.stats.n_calls = g.stats.n_dispatches = g.stats.n_c4_dispatches =
+        if (g.options.prefill_columns == 8)
+            log_output("[xllama] d3d12: " + std::to_string(g.stats.n_c8_dispatches) +
+                       " c8 dispatches\n");
+        g.stats.n_calls = g.stats.n_dispatches = g.stats.n_c4_dispatches = g.stats.n_c8_dispatches =
             g.stats.n_quant_dispatches = 0;
         g.stats.wall_ms = g.stats.gpu_ms = 0.0;
     }
@@ -191,7 +194,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                               ops[1].node->src[0] == ops[0].node;
     const double exec_before = g.stats.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
-    std::uint64_t c4_dispatches = 0;
+    std::uint64_t c4_dispatches = 0, c8_dispatches = 0;
     std::uint64_t quant_dispatches = 0;
     std::uint64_t norm_mul_dispatches = 0;
     std::uint64_t swiglu_dispatches = 0;
@@ -390,26 +393,29 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 const int cpg =
                     d3d12_mm_columns_per_group(w->type, node->ne[1], g.options.prefill_columns);
                 const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1], cpg);
-                // Slot 6 bounds the four-column kernel's last tile; the
-                // single-column kernels leave it as padding.
+                // Slot 6 bounds the last tile of the four- and eight-column
+                // kernels; the single-column kernels leave it as padding.
                 const std::uint32_t c[8] = {static_cast<std::uint32_t>(w->ne[1]),
                                             static_cast<std::uint32_t>(w->ne[0]),
                                             static_cast<std::uint32_t>(w->ne[0] / kD3d12Chunk),
                                             static_cast<std::uint32_t>(w->nb[1]),
                                             op.xq_row,
                                             static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
-                                            cpg == 4 ? static_cast<std::uint32_t>(node->ne[1]) : 0u,
+                                            cpg > 1 ? static_cast<std::uint32_t>(node->ne[1]) : 0u,
                                             0};
                 const int wide = d3d12_mm_threads(w->ne[0]) == kD3d12MmvThreadsLong ? 1 : 0;
                 const int pi = pso_for(w->type);
                 ID3D12PipelineState* pso = nullptr;
                 if (pi >= 0)
-                    pso = cpg == 4 ? g.pipelines.pso_c4[pi][wide].Get()
-                                   : g.pipelines.pso[pi][wide].Get();
+                    pso = cpg == 8   ? g.pipelines.pso_c8[wide].Get()
+                          : cpg == 4 ? g.pipelines.pso_c4[pi][wide].Get()
+                                     : g.pipelines.pso[pi][wide].Get();
                 if (!pso)
                     return false;
                 if (cpg == 4)
                     ++c4_dispatches;
+                else if (cpg == 8)
+                    ++c8_dispatches;
                 cl->SetPipelineState(pso);
                 cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                 cl->Dispatch(d.groups_x, d.groups_y, 1);
@@ -542,6 +548,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     }
     g.stats.n_dispatches += ops.size();
     g.stats.n_c4_dispatches += c4_dispatches;
+    g.stats.n_c8_dispatches += c8_dispatches;
     g.stats.n_quant_dispatches += quant_dispatches;
     g.stats.phase.dispatches += ops.size();
     g.stats.phase.rms_norm_mul_dispatches += norm_mul_dispatches;

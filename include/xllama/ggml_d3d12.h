@@ -136,12 +136,13 @@ struct D3d12Dispatch {
     bool ok = false;            // within the 65535 group limit
 };
 
-// The shipping kernels take one column per group. The opt-in four-column
-// prefill kernels (#778) take 4; other tile widths are rejected.
+// The shipping kernels take one column per group. The opt-in prefill kernels
+// (#778) take 4, or 8 for Q4_0; other tile widths are rejected.
 D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group = 1);
 
-// d3d12-prefill-columns.txt: only an explicit "4" (surrounding whitespace
-// allowed) enables the four-column prefill experiment. Anything else is 1.
+// d3d12-prefill-columns.txt: only an explicit "4" or "8" (surrounding
+// whitespace allowed) enables the prefill tile experiment. "8" is "4" plus the
+// eight-column Q4_0 kernel. Anything else is 1.
 int d3d12_prefill_columns(std::string_view config);
 
 // What the backend is asked to enable beyond its shipping kernels. Each field
@@ -151,7 +152,7 @@ struct D3d12BackendOptions {
     bool bias_add = false;        // d3d12-bias-add.txt = 1
     bool gpu_quant = false;       // d3d12-gpu-quant.txt = 1 (ADR 0017)
     bool dispatch_timing = false; // d3d12-dispatch-timing.txt = 1 (#421)
-    int prefill_columns = 1;      // d3d12-prefill-columns.txt = 4 (#778)
+    int prefill_columns = 1;      // d3d12-prefill-columns.txt = 4 or 8 (#778)
     // d3d12-segment.txt = 1 (#753): the GPU-resident layer segment. Its
     // kernels arrive one PR at a time; each one takes effect only with this on.
     bool segment = false;
@@ -174,7 +175,10 @@ D3d12BackendOptions read_d3d12_backend_options();
 
 // Tile width of one MUL_MAT: 4 only with the experiment on, a prefill batch
 // (ncols > 1) and a weight type that has a four-column kernel (Q4_0, Q4_K,
-// Q6_K). Decode and every other type keep the single-column kernel.
+// Q6_K). With the knob at 8, a Q4_0 batch of at least 8 columns takes the
+// eight-column kernel; its last tile may be partial, and a shorter batch and
+// the K quants keep the four-column kernels. Decode and every other type keep
+// the single-column kernel.
 int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill_columns);
 
 // Kernel width for a K: 128 threads (8 chunks in flight) once K has at least
@@ -229,6 +233,19 @@ D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, st
 void d3d12_mmv_emulate(ggml_type t, const std::uint8_t* w, std::size_t w_row_bytes, const float* x,
                        std::size_t x_stride, float* y, std::size_t y_stride, int n, int k,
                        int ncols);
+
+// Host twin of shaders/ggml_d3d12_mmv_q4_0_c8.hlsl (the opt-in eight-column
+// Q4_0 prefill kernel, #778): its aligned three-word loads, the biased-nibble
+// packed dot, the clamped columns and rows of a partial tile, and the
+// reduction the eight columns share. Same arguments as d3d12_mmv_emulate; the
+// result must equal d3d12_mmv_emulate(GGML_TYPE_Q4_0, ...) bit for bit, which
+// is the claim the kernel's console identity control rests on. `w_bytes` is
+// the size of `w`; the optional counters return the highest byte offset read
+// from the weights and from the quantized activations, exclusive.
+void d3d12_mmv_q4_0_c8_emulate(const std::uint8_t* w, std::size_t w_bytes, std::size_t w_row_bytes,
+                               const float* x, std::size_t x_stride, float* y, std::size_t y_stride,
+                               int n, int k, int ncols, std::size_t* w_read_end = nullptr,
+                               std::size_t* xq_read_end = nullptr);
 
 // --- GET_ROWS on a weight in D3D12_Weights (#309) ---
 // A tied model reuses token_embd as the lm_head; llama.cpp then keeps the

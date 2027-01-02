@@ -18,6 +18,8 @@
 # sibling .capabilities.json file. Older packages support the CSV alone.
 # --require-prefill-columns requires the 36 four-column tail rows (#778,
 # d3d12-prefill-columns.txt = 4) and the log line "prefill_columns=4".
+# --require-prefill-columns-8 requires those 36 rows and the nine eight-column
+# Q4_0 rows (d3d12-prefill-columns.txt = 8) and the log line "prefill_columns=8".
 # --require-gpu-quant requires the three byte-exact GPU quantize rows (ADR 0017,
 # d3d12-gpu-quant.txt = 1) and the log line "gpu_quant=1".
 # The run's own log slice is kept as a sibling .log file and passed to the
@@ -64,7 +66,7 @@ while [[ $# -gt 0 ]]; do
 		CAPABILITIES=1
 		shift
 		;;
-	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --require-gpu-quant | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --require-prefill-columns-8 | --require-gpu-quant | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;

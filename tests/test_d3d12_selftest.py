@@ -437,6 +437,36 @@ esac
         with self.assertRaisesRegex(ValueError, "exceeds"):
             verify(rows + bad, log=log, prefill_columns=True)
 
+    def test_prefill_columns_8_profile(self):
+        rows = receipt("off")
+
+        def synth(cases):
+            out = []
+            for quant, n, k, cols in sorted(cases):
+                row = dict(next(r for r in rows if r["type"] == quant))
+                row.update(n=str(n), k=str(k), ncols=str(cols))
+                out.append(row)
+            return out
+
+        tails, c8 = synth(gate.CONTRACT.prefill_tail_cases), synth(gate.CONTRACT.prefill_c8_cases)
+        log4, log8 = gate.PREFILL_COLUMNS_LOG + "\n", gate.PREFILL_COLUMNS_8_LOG + "\n"
+        self.assertEqual(verify(rows + tails + c8, log=log8, prefill_columns=8),
+                         len(rows) + len(tails) + len(c8))
+        for candidate, args in [
+                (rows + tails + c8, dict(log=log4, prefill_columns=8)),   # c8 pipelines fell back
+                (rows + tails + c8, dict(log=log4, prefill_columns=4)),   # rows of the other profile
+                (rows + tails + c8, dict(log=log8, prefill_columns=4)),
+                (rows + tails, dict(log=log8, prefill_columns=8)),        # eight-column rows missing
+                (rows + c8, dict(log=log8, prefill_columns=8)),           # tails missing
+                (rows + tails + c8[1:], dict(log=log8, prefill_columns=8)),
+                (rows + tails + c8, dict(log=log8, prefill_columns=16))]:
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        bad = [dict(r) for r in c8]
+        bad[-1]["rel_err"] = "2e-05"
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(rows + tails + bad, log=log8, prefill_columns=8)
+
     def test_gpu_quant_profile(self):
         rows = receipt("off")
         quant = []

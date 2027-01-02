@@ -51,6 +51,9 @@ const SelftestCase kSelftestPrefillTailCases[] = {
     {GGML_TYPE_Q4_0, "q4_0", 5, 256, 2},
     {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 9},
 };
+const SelftestCase kSelftestPrefillC8Cases[] = {
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 8},  {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 17},
+};
 const SelftestQuantCase kSelftestGpuQuantCases[] = {
     {GGML_TYPE_Q4_0, false, "quant_q8_0", 256, 4096, 3},
     {GGML_TYPE_Q4_K, true, "quant_q8_K_staged", 256, 4096, 3},
@@ -81,6 +84,7 @@ class Parser(unittest.TestCase):
         self.assertEqual(c.rope_cases, [("rope_neox", 128, 16, 1), ("rope_neox_staged", 128, 16, 7),
                                         ("rope_norm", 128, 4, 3)])
         self.assertEqual(c.prefill_tail_cases, [("q4_0", 5, 256, 2), ("q6_k", 5, 4352, 9)])
+        self.assertEqual(c.prefill_c8_cases, [("q4_0", 5, 256, 8), ("q4_0", 5, 4352, 17)])
         self.assertEqual(c.gpu_quant_cases, [("quant_q8_0", 256, 4096, 3),
                                              ("quant_q8_K_staged", 256, 4096, 3)])
 
@@ -106,7 +110,8 @@ class Parser(unittest.TestCase):
             load(source=SOURCE.replace('{GGML_TYPE_Q4_0, "q4_0", 8192, 2048, 1},', "{broken},"))
         with self.assertRaisesRegex(RuntimeError, "kSelftestGetRowsCases"):
             load(source=SOURCE.replace("{151936, 2048}, // Coder-3B\n    {65536, 1024},", ""))
-        for table in ("kSelftestRopeCases", "kSelftestPrefillTailCases", "kSelftestGpuQuantCases"):
+        for table in ("kSelftestRopeCases", "kSelftestPrefillTailCases", "kSelftestPrefillC8Cases",
+                      "kSelftestGpuQuantCases"):
             with self.subTest(table=table):
                 with self.assertRaisesRegex(RuntimeError, table):
                     load(source=SOURCE.replace(table + "[]", "kGone[]"))
@@ -126,9 +131,15 @@ class Repository(unittest.TestCase):
         self.assertGreaterEqual(len(c.get_rows_cases), 2)
         self.assertGreater(c.decode_min_gbs, c.iq3_xxs_decode_min_gbs)
         self.assertLess(c.rope_nmse_tol, c.rel_tol)
-        for cases in (c.rope_cases, c.prefill_tail_cases, c.gpu_quant_cases):
+        for cases in (c.rope_cases, c.prefill_tail_cases, c.prefill_c8_cases, c.gpu_quant_cases):
             self.assertTrue(cases)
             self.assertEqual(len(cases), len(set(cases)))
+        # The eight-column rows are Q4_0 batches the rule sends to that kernel,
+        # and none repeats a four-column tail row.
+        self.assertFalse(set(c.prefill_c8_cases) & set(c.prefill_tail_cases))
+        for quant, _n, _k, ncols in c.prefill_c8_cases:
+            self.assertEqual(quant, "q4_0")
+            self.assertGreaterEqual(ncols, 8)
 
     def test_the_verifier_keeps_no_case_list_of_its_own(self):
         text = (ROOT / "scripts/verify-d3d12-selftest.py").read_text()

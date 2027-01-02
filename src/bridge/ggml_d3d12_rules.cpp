@@ -50,7 +50,8 @@ D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, st
 
 D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group) {
     D3d12Dispatch d;
-    if (n <= 0 || ncols < 0 || (columns_per_group != 1 && columns_per_group != 4))
+    if (n <= 0 || ncols < 0 ||
+        (columns_per_group != 1 && columns_per_group != 4 && columns_per_group != 8))
         return d;
     if (ncols == 0) { // no output rows in this ubatch: a no-op, still ours
         d.ok = true;
@@ -71,16 +72,18 @@ int d3d12_prefill_columns(std::string_view config) {
     if (config.size() >= 16)
         return 1;
     const auto first = config.find_first_not_of(" \t\r\n");
-    return first != std::string_view::npos && config[first] == '4' &&
-                   config.find_first_not_of(" \t\r\n", first + 1) == std::string_view::npos
-               ? 4
-               : 1;
+    if (first == std::string_view::npos ||
+        config.find_first_not_of(" \t\r\n", first + 1) != std::string_view::npos)
+        return 1;
+    return config[first] == '4' ? 4 : config[first] == '8' ? 8 : 1;
 }
 
 int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill_columns) {
     const bool has_c4 =
         weight == GGML_TYPE_Q4_0 || weight == GGML_TYPE_Q4_K || weight == GGML_TYPE_Q6_K;
-    return prefill_columns == 4 && ncols > 1 && has_c4 ? 4 : 1;
+    if (prefill_columns == 8 && weight == GGML_TYPE_Q4_0 && ncols >= 8)
+        return 8;
+    return (prefill_columns == 4 || prefill_columns == 8) && ncols > 1 && has_c4 ? 4 : 1;
 }
 
 int d3d12_mm_threads(std::int64_t k) {

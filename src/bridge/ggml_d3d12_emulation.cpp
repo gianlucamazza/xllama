@@ -12,6 +12,7 @@
 
     #include "ggml-cpu.h"
 
+    #include <algorithm>
     #include <cstdint>
     #include <cstring>
     #include <vector>
@@ -324,6 +325,119 @@ void d3d12_mmv_emulate(ggml_type t, const std::uint8_t* w, std::size_t w_row_byt
             y[static_cast<std::size_t>(c) * y_stride + row] = acc[0];
         }
     }
+}
+
+// The shader in C++, statement for statement where the arithmetic is concerned:
+// one group is NUM_ROWS rows by eight columns, and every thread keeps a partial
+// per (column, row).
+void d3d12_mmv_q4_0_c8_emulate(const std::uint8_t* w, std::size_t w_bytes, std::size_t w_row_bytes,
+                               const float* x, std::size_t x_stride, float* y, std::size_t y_stride,
+                               int n, int k, int ncols, std::size_t* w_read_end,
+                               std::size_t* xq_read_end) {
+    if (w_read_end)
+        *w_read_end = 0;
+    if (xq_read_end)
+        *xq_read_end = 0;
+    if (!w || !x || !y || n <= 0 || k <= 0 || k % kD3d12Chunk != 0 || ncols <= 0)
+        return;
+    constexpr std::uint32_t kCols = 8, kRows = static_cast<std::uint32_t>(kD3d12MmvRows);
+    const std::size_t xq_row = ggml_row_size(GGML_TYPE_Q8_0, k);
+    const std::size_t xq_bytes = xq_row * static_cast<std::size_t>(ncols);
+    // Zeroed slack after both buffers: a read past the end is counted below,
+    // not undefined here.
+    std::vector<std::uint8_t> xq(xq_bytes + 16), wp(w_bytes + 16);
+    std::memcpy(wp.data(), w, w_bytes);
+    d3d12_quantize_activations(GGML_TYPE_Q4_0, x, x_stride, k, ncols, xq.data());
+
+    std::size_t w_end = 0, x_end = 0;
+    auto word = [](const std::vector<std::uint8_t>& buf, std::size_t& end, std::uint32_t at) {
+        std::uint32_t v;
+        std::memcpy(&v, buf.data() + at, 4);
+        end = std::max<std::size_t>(end, at + 4u);
+        return v;
+    };
+    // Load3 at (a - 2) & ~3, then the shader's pair8.
+    struct Pair {
+        std::uint32_t x, y;
+    };
+    auto pair8 = [&](const std::vector<std::uint8_t>& buf, std::size_t& end, std::uint32_t a) {
+        const std::uint32_t base = (a - 2u) & ~3u;
+        const std::uint32_t w0 = word(buf, end, base), w1 = word(buf, end, base + 4u),
+                            w2 = word(buf, end, base + 8u);
+        return (a & 2u) != 0u ? Pair{(w0 >> 16) | (w1 << 16), (w1 >> 16) | (w2 << 16)}
+                              : Pair{w1, w2};
+    };
+    auto half = [&](const std::vector<std::uint8_t>& buf, std::size_t& end, std::uint32_t a) {
+        const std::uint32_t v = word(buf, end, a & ~3u);
+        return h2f((a & 2u) != 0u ? (v >> 16) : (v & 0xffffu));
+    };
+    auto centered = [](std::uint32_t v) { return ((v & 0x0F0F0F0Fu) + 0x78787878u) ^ 0x80808080u; };
+    // dot4add_i8packed with a zero accumulator.
+    auto dot4 = [](std::uint32_t a, std::uint32_t b) {
+        std::int32_t s = 0;
+        for (std::uint32_t i = 0; i < 4; ++i)
+            s += sbyte(a, i) * sbyte(b, i);
+        return s;
+    };
+
+    const std::uint32_t un = static_cast<std::uint32_t>(n), uc = static_cast<std::uint32_t>(ncols);
+    const std::uint32_t nchunk = static_cast<std::uint32_t>(k / kD3d12Chunk);
+    const std::uint32_t threads = static_cast<std::uint32_t>(d3d12_mm_threads(k));
+    const std::uint32_t in_flight = threads / 16u;
+    const std::uint32_t x_row = static_cast<std::uint32_t>(xq_row);
+    const std::uint32_t w_row = static_cast<std::uint32_t>(w_row_bytes);
+    std::vector<float> sum(static_cast<std::size_t>(kCols) * threads * kRows);
+    auto tile = [&](std::uint32_t c, std::uint32_t tid, std::uint32_t r) -> float& {
+        return sum[(static_cast<std::size_t>(c) * threads + tid) * kRows + r];
+    };
+    for (std::uint32_t row0 = 0; row0 < un; row0 += kRows) {
+        for (std::uint32_t col0 = 0; col0 < uc; col0 += kCols) {
+            for (std::uint32_t tid = 0; tid < threads; ++tid) {
+                const std::uint32_t itid = tid & 15u, b = itid >> 1, h = itid & 1u;
+                float acc[kCols][kRows] = {};
+                for (std::uint32_t blk = tid >> 4; blk < nchunk; blk += in_flight) {
+                    float dx[kCols];
+                    Pair lo[kCols], hi[kCols];
+                    for (std::uint32_t c = 0; c < kCols; ++c) {
+                        const std::uint32_t col = std::min(col0 + c, uc - 1u);
+                        const std::uint32_t xb = col * x_row + (blk * 8u + b) * 34u;
+                        dx[c] = half(xq, x_end, xb);
+                        lo[c] = pair8(xq, x_end, xb + 2u + 8u * h);
+                        hi[c] = pair8(xq, x_end, xb + 18u + 8u * h);
+                    }
+                    for (std::uint32_t r = 0; r < kRows; ++r) {
+                        const std::uint32_t row = std::min(row0 + r, un - 1u);
+                        const std::uint32_t bb = row * w_row + (blk * 8u + b) * 18u;
+                        const float d = half(wp, w_end, bb);
+                        const Pair q = pair8(wp, w_end, bb + 2u + 8u * h);
+                        const std::uint32_t lo0 = centered(q.x), lo1 = centered(q.y);
+                        const std::uint32_t hi0 = centered(q.x >> 4), hi1 = centered(q.y >> 4);
+                        for (std::uint32_t c = 0; c < kCols; ++c) {
+                            const std::int32_t l = dot4(lo1, lo[c].y) + dot4(lo0, lo[c].x);
+                            const std::int32_t u = dot4(hi1, hi[c].y) + dot4(hi0, hi[c].x);
+                            acc[c][r] += (d * dx[c]) * static_cast<float>(l + u);
+                        }
+                    }
+                }
+                for (std::uint32_t c = 0; c < kCols; ++c)
+                    for (std::uint32_t r = 0; r < kRows; ++r)
+                        tile(c, tid, r) = acc[c][r];
+            }
+            for (std::uint32_t stride = threads / 2u; stride > 1u; stride >>= 1u)
+                for (std::uint32_t tid = 0; tid < stride; ++tid)
+                    for (std::uint32_t c = 0; c < kCols; ++c)
+                        for (std::uint32_t r = 0; r < kRows; ++r)
+                            tile(c, tid, r) += tile(c, tid + stride, r);
+            for (std::uint32_t c = 0; c < kCols && col0 + c < uc; ++c)
+                for (std::uint32_t r = 0; r < kRows && row0 + r < un; ++r)
+                    y[static_cast<std::size_t>(col0 + c) * y_stride + row0 + r] =
+                        tile(c, 0, r) + tile(c, 1, r);
+        }
+    }
+    if (w_read_end)
+        *w_read_end = w_end;
+    if (xq_read_end)
+        *xq_read_end = x_end;
 }
 
 void d3d12_get_rows_emulate(ggml_type t, const std::uint8_t* w, std::size_t w_row_bytes,

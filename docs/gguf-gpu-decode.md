@@ -1931,6 +1931,53 @@ The unchanged #313 campaign is NOT_RUN; its
 [manifest](research/evidence/2026-12-03-e3-c4-q4_0-campaign/README.md) is
 frozen. The kernel stays off by default until it passes.
 
+### 2027-01-02 eight-column Q4_0 kernel ported (#778, opt-in, not measured)
+
+[knyazz/xllama](https://github.com/knyazz/xllama) extends the Q4_0 tile to
+eight columns on its `xbox-dev` branch. The fork has no measurement of it. The
+base variant is ported here as a shader of its own,
+`shaders/ggml_d3d12_mmv_q4_0_c8.hlsl`, so the four-column source and its blobs,
+which the evidence above pins by hash, are unchanged. The fork's striped
+reduction, its stream and packed activation layouts and its sixteen-column
+tile are not ported.
+
+The kernel differs from the four-column one in three ways. It loads a 64-bit
+run with one `Load3` where `ld32` and `xld32` take up to four `Load`s. It
+biases each weight nibble to a signed byte, so the packed dot gives
+`sum((nibble - 8) * q8)` without the separate `8 * sum(q8)` term; both forms
+are exact in `int32`. And the eight columns share one barrier per level of the
+reduction tree. Each output still adds the same terms in the same order, so
+the result should stay byte-identical to the single-column kernel. On the
+host that is tested: `d3d12_mmv_q4_0_c8_emulate` repeats the shader's loads,
+dot and reduction, and a doctest case compares it bit for bit with the
+single-column emulation on full tiles and on row and column tails. The same
+case checks that the kernel reads no further past a buffer than the existing
+kernels do, 2 bytes. The host twin is C++ written from the HLSL, not the
+compiled shader: it cannot show what a GPU does with it.
+
+In the compiled DXIL (dxc 1.9.2609), one chunk of eight columns has 32 buffer
+loads and 128 packed dot products. Two four-column dispatches have 112 and
+160, and eight single-column dispatches 232 and 160. These are instruction
+counts, not times: the four-column kernel of #414 also had fewer of both than
+the kernel it lost to.
+
+The knob is `d3d12-prefill-columns.txt` = `8`. It is the `4` profile plus this
+kernel: a Q4_0 batch of at least 8 columns takes the eight-column tile, whose
+last tile may hold fewer; a shorter Q4_0 batch, Q4_K and Q6_K keep the
+four-column kernels. If an eight-column pipeline fails to create, the backend
+logs it and runs as with `4`, and the `prefill_columns=` log line says `4`.
+With the knob at `8` the selftest runs the 36 tail cases and nine eight-column
+cases; `bench-d3d12-selftest.sh --require-prefill-columns-8` requires all 45
+and the log line `prefill_columns=8`. The backend logs its eight-column
+dispatch count on a line of its own when it unloads.
+
+**Status on the Series S: NOT_RUN.** The blobs have not executed on a GPU or
+on WARP. Before any speed claim, in this order: the selftest with the knob at
+`8` (gate A), a per-dispatch diagnostic against the four-column kernel, and the
+ADR 0010 identity control. None of it starts before the frozen four-column
+campaign above has run, because that campaign's arms must not change under it.
+The kernel stays off by default.
+
 ### Attributable request counters (#421)
 
 A GGUF run with GPU layers logs one `[xllama] d3d12-phase` line after the
